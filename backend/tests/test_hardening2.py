@@ -10,7 +10,7 @@ from types import SimpleNamespace
 
 import jwt
 import pytest
-from conftest import REPO, SAMPLES
+from conftest import REPO, SAMPLES, auth_headers
 from cryptography.hazmat.primitives.asymmetric import rsa
 from sqlalchemy import select
 from sqlalchemy.orm import sessionmaker
@@ -156,6 +156,9 @@ def test_first_seen_and_exceptions_follow_moved_code(client, ci, upload_payload,
     assert moved.first_seen == original.first_seen
     assert moved.status == "excepted"
     assert any(r["rule"] == "exceptions" for r in second["decision"]["decision_reasons"])
+    # The finding drawer shows the exception that waived the moved finding.
+    detail = client.get(f"/api/findings/{moved.id}", headers=auth_headers(make_user())).json()
+    assert detail["exception"] is not None and detail["exception"]["state"] == "active"
 
 
 # --- shared rate-limit store ------------------------------------------------------------------
