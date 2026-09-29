@@ -147,14 +147,16 @@ def test_runner_never_reads_outside_the_checkout(tmp_path):
 
 
 @pytest.mark.parametrize("bad", ["--output=/tmp/x", "main..--exec=id", "a b..c", "main;id..x", "..main", "main.."])
-def test_runner_rejects_suspicious_git_ranges(bad):
-    with pytest.raises(ValueError):
-        run_scanners._command("gitleaks", run_scanners.SCANNERS["gitleaks"], Path("/r"), native=True, git_range=bad)
+def test_runner_rejects_suspicious_git_ranges(bad, tmp_path):
+    (tmp_path / ".git").mkdir()
+    with pytest.raises(ValueError, match="suspicious git range"):
+        run_scanners._command("gitleaks", run_scanners.SCANNERS["gitleaks"], tmp_path, native=True, git_range=bad)
 
 
-def test_runner_accepts_sha_and_ref_ranges():
+def test_runner_accepts_sha_and_ref_ranges(tmp_path):
+    (tmp_path / ".git").mkdir()
     for good in ("a1b2c3d..e4f5a6b", "main..feature/x", "origin/main..HEAD", "main..vulnerable-demo"):
-        cmd, _ = run_scanners._command("gitleaks", run_scanners.SCANNERS["gitleaks"], Path("/r"), native=True, git_range=good)
+        cmd, _ = run_scanners._command("gitleaks", run_scanners.SCANNERS["gitleaks"], tmp_path, native=True, git_range=good)
         assert good in cmd
 
 
