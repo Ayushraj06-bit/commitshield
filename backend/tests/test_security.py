@@ -177,6 +177,17 @@ def test_scanner_timeout_marks_the_scanner_failed(monkeypatch, tmp_path):
     assert "duration_s" in status
 
 
+def test_hung_version_probe_marks_the_scanner_failed_instead_of_crashing(monkeypatch, tmp_path):
+    def hang(*args, **kwargs):
+        raise subprocess.TimeoutExpired(cmd="semgrep --version", timeout=60)
+
+    monkeypatch.setattr(run_scanners.subprocess, "run", hang)
+    status, output = run_scanners.run("semgrep", run_scanners.SCANNERS["semgrep"], tmp_path, native=True)
+    assert (status["status"], output) == ("failed", None)
+    # The probe must not phone home (semgrep.dev) either: that is what hung on an egress-restricted runner.
+    assert "--disable-version-check" in run_scanners.SCANNERS["semgrep"]["version_args"]
+
+
 def test_malformed_scanner_json_marks_the_scanner_failed(monkeypatch, tmp_path):
     monkeypatch.setattr(run_scanners.subprocess, "run",
                         lambda *a, **k: subprocess.CompletedProcess(a, 0, stdout=b"not json {", stderr=b""))
