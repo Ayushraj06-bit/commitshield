@@ -115,3 +115,12 @@ def test_pr_cannot_hide_a_committed_secret_with_its_own_gitleaksignore(tmp_path)
                                       git_range=f"{base}..{git('rev-parse', 'HEAD')}")
     assert status["status"] == "ok"
     assert [(leak["File"], leak["Secret"]) for leak in json.loads(output)] == [("config.py", "ghp_****")]
+
+
+def test_semgrep_pin_is_fully_hash_locked_at_the_runner_version():
+    """CI installs Semgrep with pip --require-hashes: every dependency pinned, every pin hashed."""
+    lines = (SCANNERS_DIR / "semgrep-pin.txt").read_text().splitlines()
+    pins = [(i, line) for i, line in enumerate(lines) if line and not line.startswith((" ", "#"))]
+    assert len(pins) > 10  # the whole dependency tree, not just semgrep itself
+    assert all("==" in line and lines[i + 1].strip().startswith("--hash=sha256:") for i, line in pins)
+    assert f"semgrep=={run_scanners.SCANNERS['semgrep']['version']} \\" in lines
