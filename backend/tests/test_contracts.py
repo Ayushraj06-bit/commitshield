@@ -104,3 +104,21 @@ def test_every_write_route_records_an_audit_event(client, ci, upload_payload, db
 
     writes = {key for key in operations() if key[0] in WRITE_METHODS}
     assert writes - NOT_WRITES == covered
+
+
+def test_every_error_has_the_same_json_shape(client, caplog):
+    from fastapi.testclient import TestClient
+
+    @app.get("/api/_test_boom", include_in_schema=False)
+    def boom():
+        raise RuntimeError("db url postgresql://app:hunter2hunter2@db/x")  # would leak if echoed
+
+    try:
+        raw = TestClient(app, raise_server_exceptions=False)
+        responses = [raw.get("/api/scans/1"), raw.get("/api/nope"), raw.delete("/api/health"), raw.get("/api/_test_boom")]
+    finally:
+        app.router.routes[:] = [r for r in app.router.routes if getattr(r, "path", "") != "/api/_test_boom"]
+    assert [r.status_code for r in responses] == [401, 404, 405, 500]
+    for r in responses:
+        assert r.headers["content-type"] == "application/json" and isinstance(r.json()["detail"], str)
+    assert "hunter2" not in responses[-1].text

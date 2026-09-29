@@ -77,6 +77,14 @@ async def validation_error(request: Request, exc: RequestValidationError):
     return JSONResponse({"detail": errors}, status.HTTP_422_UNPROCESSABLE_CONTENT)
 
 
+@app.exception_handler(Exception)
+async def unhandled_error(request: Request, exc: Exception):
+    # Starlette's default is a text/plain 500; keep the {"detail": ...} shape of every other error. The exception
+    # goes to the log (through the redaction filter), never to the client.
+    log.error("unhandled error on %s %s", request.method, request.url.path, exc_info=exc)
+    return JSONResponse({"detail": "Internal server error"}, status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
 for module in (auth, repositories, scans, exceptions, dashboard, system, users, webhooks):
     app.include_router(module.router)
 app.include_router(repositories.templates_router)
