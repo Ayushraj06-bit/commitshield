@@ -1,0 +1,9 @@
+{
+  "name": "commitshield-demo-web",
+  "version": "1.0.0",
+  "private": true,
+  "main": "server.js",
+  "dependencies": {
+    "lodash": "4.17.15"
+  }
+}

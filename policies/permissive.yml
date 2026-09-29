@@ -1,0 +1,22 @@
+# CommitShield "permissive" policy: for comparison with strict. Warns instead of blocking,
+# except for secrets on protected branches. Precedence and field meanings: policies/README.md
+name: permissive
+description: >-
+  Only secrets on protected branches block. Everything else at most warns, missing scanners
+  only warn (fail open), and exceptions may waive any rule.
+
+protected_branches: [main, master]
+required_scanners: [semgrep, gitleaks, osv-scanner]
+fail_open: true
+unknown_severity_as: medium
+exceptions_can_waive: [secret, critical, high, medium, low, info]
+
+actions:
+  secret:   {protected: BLOCK, other: WARN}
+  critical: {protected: WARN,  other: WARN}
+  high:     {protected: WARN,  other: PASS}
+  medium:   {protected: PASS,  other: PASS}
+  low:      {protected: PASS,  other: PASS}
+  info:     {protected: PASS,  other: PASS}
+
+risk_weights: {critical: 10, high: 5, medium: 2, low: 1, info: 0}
