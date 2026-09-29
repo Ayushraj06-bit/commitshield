@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from app.config import settings
 from app.db import get_db
 from app.logging_setup import setup_logging
+from app.security import RateLimitMiddleware, SecurityHeadersMiddleware
 from app.routes import auth, dashboard, exceptions, repositories, scans, system, users, webhooks
 
 setup_logging(settings.log_level)
@@ -64,6 +65,8 @@ class BodySizeLimit:
 
 
 app.add_middleware(BodySizeLimit)
+app.add_middleware(RateLimitMiddleware)
+app.add_middleware(SecurityHeadersMiddleware)  # outermost: also covers 413/429 responses
 
 
 @app.exception_handler(RequestValidationError)

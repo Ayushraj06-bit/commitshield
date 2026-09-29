@@ -1,0 +1,19 @@
+{
+  "_comment": "Ground truth for the demo corpus used by scripts/evaluate.py. Code issues are labelled by tool, rule, file and line. Vulnerable dependencies are labelled per package+version, not per advisory, because advisory databases change over time. The 'main' and 'fixed' states are expected to be clean: any finding there counts as a false positive.",
+  "states": {
+    "main": {"code": [], "dependencies": []},
+    "vulnerable-demo": {
+      "code": [
+        {"tool": "gitleaks", "rule": "github-pat", "file": "config.py", "line": 2, "issue": "hardcoded GitHub token (fake)"},
+        {"tool": "semgrep", "rule": "sql-string-building", "file": "app.py", "line": 20, "issue": "SQL built by string concatenation"},
+        {"tool": "semgrep", "rule": "subprocess-shell-true", "file": "app.py", "line": 25, "issue": "subprocess with shell=True"},
+        {"tool": "semgrep", "rule": "eval-non-literal", "file": "server.js", "line": 12, "issue": "eval of request input"}
+      ],
+      "dependencies": [
+        {"ecosystem": "PyPI", "package": "pyyaml", "version": "5.3.1"},
+        {"ecosystem": "npm", "package": "lodash", "version": "4.17.15"}
+      ]
+    },
+    "fixed": {"code": [], "dependencies": []}
+  }
+}
