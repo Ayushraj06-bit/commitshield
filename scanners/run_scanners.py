@@ -46,9 +46,11 @@ SCANNERS = {
         # Only our versioned rules by default ({registry} adds opt-in packs). Suppressions inside the scanned
         # repo are ignored: nosemgrep comments (--disable-nosem) and its .semgrepignore files (a random,
         # nonexistent ignore-file name). Rule IDs stay unprefixed (--no-rewrite-rule-ids).
+        # No --exclude: the checkout is the pull request's content, so any excluded path (even a vendored
+        # tooling dir) is a place a PR could hide code that the app then imports.
         "args": ["scan", "--config", "{rules}", "{registry}", "--json", "--metrics", "off",
                  "--disable-version-check", "--quiet", "--disable-nosem", "--no-rewrite-rule-ids",
-                 "--x-semgrepignore-filename={nonce}", "--exclude=.commitshield", "--exclude=.github", "."],
+                 "--x-semgrepignore-filename={nonce}", "."],
         "version_args": ["--version"],
         "ok_exit_codes": {0},
     },
