@@ -117,7 +117,7 @@ def get_finding(finding_id: int, db: DB, user: CurrentUser):
                          reference_url=f.reference_url, snippet=f.snippet, source_ids=f.source_ids,
                          first_seen=f.first_seen, last_seen=f.last_seen, repository_id=row.repository_id,
                          repository=row.full_name, commit_sha=row.commit_sha,
-                         exception=latest_for(db, row.repository_id, f.fingerprint))
+                         exception=latest_for(db, row.repository_id, f.fingerprint, f.track_key))
 
 
 REPORT_TYPES = {"json": "application/json", "csv": "text/csv; charset=utf-8", "pdf": "application/pdf"}
