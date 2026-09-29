@@ -52,9 +52,9 @@ def db(engine):
 
 @pytest.fixture(autouse=True)
 def fresh_rate_limits():
-    from app.security import limiter
+    from app.security import MemoryStore, limiter
 
-    limiter.reset()  # every test starts with empty rate-limit windows
+    limiter.store = MemoryStore()  # each test: empty windows, and no writes to the dev database
     yield
 
 

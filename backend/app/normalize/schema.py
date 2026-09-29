@@ -35,6 +35,19 @@ def fingerprint(*parts: str | int | None) -> str:
     return hashlib.sha256(json.dumps(parts).encode()).hexdigest()
 
 
+def track_key(tool: str, rule: str, repo: str, path: str | None, line: int | None,
+              snippet: "Snippet | None", fallback: str) -> str:
+    """Content-based identity for a code finding: tool + rule + repo + file + the flagged line's text
+    (whitespace-normalized, secrets already masked). Unlike the line-based fingerprint it survives code moving
+    up or down, so first-seen dates and exceptions follow the finding. Falls back to the fingerprint when no
+    snippet was captured."""
+    if snippet and line and snippet.start <= line < snippet.start + len(snippet.lines):
+        text = " ".join(snippet.lines[line - snippet.start].split())
+        if text:
+            return fingerprint(tool, rule, repo, path, "content", text)
+    return fallback
+
+
 def clean_path(path: str) -> str:
     """Repo-relative POSIX path, without the scanner container's mount prefix."""
     path = path.replace("\\", "/")
@@ -67,6 +80,7 @@ class NormalizedFinding(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     fingerprint: str = Field(pattern=r"^[0-9a-f]{64}$")
+    track_key: str = Field(default="", pattern=r"^([0-9a-f]{64})?$")  # "" = same as fingerprint
     tool: Tool
     rule_id: str = Field(min_length=1, max_length=255)
     severity: Severity

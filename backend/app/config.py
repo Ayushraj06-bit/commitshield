@@ -1,3 +1,5 @@
+from typing import Literal
+
 from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings
 
@@ -31,9 +33,16 @@ class Settings(BaseSettings):
     max_upload_bytes: int = 25 * 1024 * 1024
     retention_days: int = 365
 
+    # CI authentication. GitHub OIDC is preferred: uploads must come from the repository's CommitShield workflow
+    # on its default branch. Per-repository CI tokens stay available for local tools; turn them off in production.
+    oidc_audience: str = "commitshield"
+    oidc_workflow_path: str = ".github/workflows/commitshield.yml"
+    allow_ci_tokens: bool = True
+
     # Rate limits (requests per minute per client IP). Set TRUST_PROXY_HEADERS=true only behind a proxy
     # you control (e.g. the cloudflared tunnel), so the real client IP is used.
     rate_limit_enabled: bool = True
+    rate_limit_store: Literal["database", "memory"] = "database"  # database = shared by all API workers
     rate_limit_per_minute: int = 600
     rate_limit_auth_per_minute: int = 20
     rate_limit_upload_per_minute: int = 120

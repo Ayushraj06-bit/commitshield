@@ -1,0 +1,2 @@
+# CommitShield's OSV-Scanner config. Intentionally empty: passing it with --config overrides any
+# osv-scanner.toml a pull request adds, so vulnerabilities can't be ignored from inside the PR.

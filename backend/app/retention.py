@@ -6,7 +6,7 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from app.config import settings
-from app.models import Decision, Finding, Repository, Scan
+from app.models import Decision, Finding, RateLimitWindow, Repository, Scan
 
 
 def retention_days(repo: Repository) -> int:
@@ -26,4 +26,6 @@ def purge(db: Session, now: datetime) -> tuple[int, int]:
             findings_deleted += db.execute(delete(Finding).where(Finding.scan_id.in_(expired))).rowcount
             db.execute(delete(Decision).where(Decision.scan_id.in_(expired)))
             scans_deleted += db.execute(delete(Scan).where(Scan.id.in_(expired))).rowcount
+    # Rate-limit counters older than a few minutes are useless.
+    db.execute(delete(RateLimitWindow).where(RateLimitWindow.window < int(now.timestamp() // 60) - 5))
     return scans_deleted, findings_deleted

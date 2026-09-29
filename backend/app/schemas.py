@@ -34,6 +34,8 @@ class ScannerRun(BaseModel):
     image: str = Field(max_length=300)
     exit_code: int
     status: Literal["ok", "failed"]
+    rules_sha256: dict[str, str] = Field(default={}, description="Hash of each rule set Semgrep ran")
+    duration_s: float | None = None
 
 
 class Manifest(BaseModel):

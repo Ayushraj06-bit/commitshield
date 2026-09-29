@@ -1,0 +1,6 @@
+# CommitShield's Gitleaks config: Gitleaks' built-in rules and NOTHING from the scanned repository.
+# Passing it with --config stops a pull request from adding its own .gitleaks.toml allowlist.
+title = "commitshield"
+
+[extend]
+useDefault = true

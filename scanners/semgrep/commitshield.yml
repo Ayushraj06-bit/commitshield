@@ -1,5 +1,6 @@
-# CommitShield's own Semgrep rules. Versioned with the repo, so results don't drift
-# the way registry packs (downloaded at scan time) can.
+# CommitShield's own Semgrep rules, versioned with the repo. By default these are the ONLY rules CommitShield
+# runs, so results never drift between runs. Registry packs are opt-in (COMMITSHIELD_SEMGREP_REGISTRY) and
+# their content hash is recorded with each scan.
 rules:
   - id: commitshield.python.sql-string-building
     languages: [python]
@@ -23,6 +24,68 @@ rules:
           metavariable: $EXEC
           regex: ^(execute|executemany|executescript)$
 
+  - id: commitshield.python.subprocess-shell-true
+    languages: [python]
+    severity: ERROR
+    message: >-
+      subprocess is called with shell=True, so a shell parses the command and input inside it can run
+      other commands (command injection). Pass a list of arguments and leave shell=False.
+    metadata:
+      category: security
+      confidence: MEDIUM
+      cwe: ["CWE-78: Improper Neutralization of Special Elements used in an OS Command ('OS Command Injection')"]
+      references: ["https://docs.python.org/3/library/subprocess.html#security-considerations"]
+    pattern: subprocess.$FUNC(..., shell=True, ...)
+
+  - id: commitshield.python.os-system
+    languages: [python]
+    severity: ERROR
+    message: >-
+      os.system runs a non-literal command through a shell (command injection risk). Use
+      subprocess.run([...]) with a list of arguments.
+    metadata:
+      category: security
+      confidence: MEDIUM
+      cwe: ["CWE-78: Improper Neutralization of Special Elements used in an OS Command ('OS Command Injection')"]
+      references: ["https://docs.python.org/3/library/os.html#os.system"]
+    patterns:
+      - pattern: os.system($CMD)
+      - pattern-not: os.system("...")
+
+  - id: commitshield.python.yaml-unsafe-load
+    languages: [python]
+    severity: ERROR
+    message: >-
+      yaml.load without SafeLoader can construct arbitrary Python objects from the input (code
+      execution). Use yaml.safe_load.
+    metadata:
+      category: security
+      confidence: HIGH
+      cwe: ["CWE-502: Deserialization of Untrusted Data"]
+      references: ["https://pyyaml.org/wiki/PyYAMLDocumentation"]
+    pattern-either:
+      - pattern: yaml.unsafe_load(...)
+      - patterns:
+          - pattern: yaml.load(...)
+          - pattern-not: yaml.load(..., Loader=yaml.SafeLoader, ...)
+          - pattern-not: yaml.load(..., Loader=SafeLoader, ...)
+          - pattern-not: yaml.load(..., Loader=yaml.CSafeLoader, ...)
+
+  - id: commitshield.python.pickle-load
+    languages: [python]
+    severity: WARNING
+    message: >-
+      pickle can run arbitrary code while loading. Only unpickle data you created and trust; use JSON
+      for anything that crosses a trust boundary.
+    metadata:
+      category: security
+      confidence: LOW
+      cwe: ["CWE-502: Deserialization of Untrusted Data"]
+      references: ["https://docs.python.org/3/library/pickle.html"]
+    pattern-either:
+      - pattern: pickle.loads(...)
+      - pattern: pickle.load(...)
+
   - id: commitshield.javascript.eval-non-literal
     languages: [javascript, typescript]
     severity: ERROR
@@ -39,3 +102,24 @@ rules:
           - pattern: eval($X)
           - pattern: new Function(..., $X)
       - pattern-not: eval("...")
+
+  - id: commitshield.javascript.child-process-exec
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: >-
+      child_process.exec runs a non-literal command through a shell (command injection risk). Use
+      execFile/spawn with an argument array.
+    metadata:
+      category: security
+      confidence: MEDIUM
+      cwe: ["CWE-78: Improper Neutralization of Special Elements used in an OS Command ('OS Command Injection')"]
+      references: ["https://nodejs.org/api/child_process.html#child_processexeccommand-options-callback"]
+    patterns:
+      - pattern-either:
+          - pattern: $CP.exec($CMD, ...)
+          - pattern: $CP.execSync($CMD, ...)
+      - metavariable-regex:
+          metavariable: $CP
+          regex: ^(child_process|childProcess|cp)$
+      - pattern-not: $CP.exec("...", ...)
+      - pattern-not: $CP.execSync("...", ...)

@@ -2,13 +2,17 @@
 # The merge gate is the "CommitShield" check run posted by the CommitShield GitHub App
 # (see docs/branch-protection.md). This workflow's own jobs are named "CommitShield CI / ...".
 #
-# Needs, in the repository settings:
-#   Variables > COMMITSHIELD_API_URL   e.g. https://<your-tunnel>.trycloudflare.com
-#   Secrets   > COMMITSHIELD_TOKEN     per-repository CI token (cst_...) from CommitShield
+# SECURITY MODEL: `pull_request_target` runs THIS file as it is on the default branch, so a pull request can't
+# change how it is scanned. The PR's files are checked out into ./pr and only READ by the scanners; the
+# tooling runs from the trusted default-branch checkout (./trusted), with scanner configs that ignore any
+# suppression files or comments inside the PR. Never add a step that builds, installs or runs PR code here.
+#
+# Needs one repository VARIABLE: COMMITSHIELD_API_URL (e.g. https://<your-tunnel>.trycloudflare.com).
+# No secret is needed: the upload proves where it came from with a short-lived GitHub OIDC token.
 name: CommitShield CI
 
 on:
-  pull_request:
+  pull_request_target:
     types: [opened, synchronize, reopened]
 
 # Nothing by default; each job asks only for what it needs.
@@ -30,21 +34,30 @@ jobs:
       matrix:
         scanner: [semgrep, gitleaks, osv-scanner]
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check out trusted tooling (default branch)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          path: trusted
+          persist-credentials: false
+          sparse-checkout: .commitshield
+      - name: Check out the pull request (read-only input)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ github.event.pull_request.head.repo.full_name }}
           ref: ${{ github.event.pull_request.head.sha }}  # scan exactly the commit the check attaches to
+          path: pr
           persist-credentials: false
           fetch-depth: ${{ matrix.scanner == 'gitleaks' && 0 || 1 }}  # Gitleaks reads every PR commit
 
-      # Semgrep: pinned wheel from PyPI, pip cache keyed on the requirements file.
+      # Semgrep: pinned wheel from PyPI, pip cache keyed on the pin file.
       - if: matrix.scanner == 'semgrep'
         uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
           python-version: "3.12"
           cache: pip
-          cache-dependency-path: .commitshield/semgrep-pin.txt
+          cache-dependency-path: trusted/.commitshield/semgrep-pin.txt
       - if: matrix.scanner == 'semgrep'
-        run: "pip install --only-binary=:all: -r .commitshield/semgrep-pin.txt"
+        run: "pip install --only-binary=:all: -r trusted/.commitshield/semgrep-pin.txt"
 
       # Gitleaks / OSV-Scanner: release binaries, SHA-256 verified on download, cached by pin.
       - if: matrix.scanner != 'semgrep'
@@ -52,17 +65,28 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.commitshield/bin
-          key: commitshield-${{ matrix.scanner }}-${{ hashFiles('.commitshield/run_scanners.py') }}
+          key: commitshield-${{ matrix.scanner }}-${{ hashFiles('trusted/.commitshield/run_scanners.py') }}
       - if: matrix.scanner != 'semgrep' && steps.bin-cache.outputs.cache-hit != 'true'
-        run: python3 .commitshield/run_scanners.py --install ${{ matrix.scanner }} ~/.commitshield/bin
+        run: python3 trusted/.commitshield/run_scanners.py --install ${{ matrix.scanner }} ~/.commitshield/bin
 
       - name: Scan
         timeout-minutes: 10
+        env:
+          SCANNER: ${{ matrix.scanner }}
+          PR_COMMITS: ${{ github.event.pull_request.base.sha }}..${{ github.event.pull_request.head.sha }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          UPSTREAM: https://github.com/${{ github.repository }}
         run: |
           export PATH="$HOME/.commitshield/bin:$PATH"
+          range=()
+          if [ "$SCANNER" = gitleaks ]; then
+            # The base commit lives in the upstream repo; fetch it so fork PRs work too.
+            git -C pr fetch --no-tags --quiet "$UPSTREAM" "$BASE_SHA" || true
+            range=(--git-range "$PR_COMMITS")
+          fi
           # A failed scanner is recorded in manifest.json; the API then fails closed.
-          python3 .commitshield/run_scanners.py --native . "$RUNNER_TEMP/out" ${{ matrix.scanner }} \
-            || echo "::warning::${{ matrix.scanner }} failed; CommitShield will treat its results as missing."
+          python3 trusted/.commitshield/run_scanners.py --native "${range[@]}" pr "$RUNNER_TEMP/out" "$SCANNER" \
+            || echo "::warning::$SCANNER failed; CommitShield will treat its results as missing."
 
       # Secrets are already masked by run_scanners.py before this is written.
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -81,10 +105,11 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: read
+      id-token: write  # short-lived GitHub OIDC token proves this upload came from this workflow on main
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
+          path: trusted
           persist-credentials: false
           sparse-checkout: .commitshield
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
@@ -94,5 +119,4 @@ jobs:
       - name: Upload to CommitShield and apply the decision
         env:
           COMMITSHIELD_API_URL: ${{ vars.COMMITSHIELD_API_URL }}
-          COMMITSHIELD_TOKEN: ${{ secrets.COMMITSHIELD_TOKEN }}
-        run: python3 .commitshield/upload.py "$RUNNER_TEMP/artifacts"
+        run: python3 trusted/.commitshield/upload.py "$RUNNER_TEMP/artifacts"

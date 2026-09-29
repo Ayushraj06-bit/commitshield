@@ -1,6 +1,9 @@
 """Merge the per-scanner outputs, upload them to CommitShield, and report the decision (stdlib only).
 
-    COMMITSHIELD_API_URL=https://... COMMITSHIELD_TOKEN=cst_... python upload.py <artifacts-dir>
+    COMMITSHIELD_API_URL=https://... python upload.py <artifacts-dir>
+
+Auth: in GitHub Actions with `permissions: id-token: write`, a GitHub OIDC token is requested automatically
+(preferred: no stored secret). Otherwise set COMMITSHIELD_TOKEN=cst_... (a per-repository CI token).
 
 <artifacts-dir> holds one sub-directory per scanner job, each with <tool>.json and manifest.json.
 A scanner without output is simply left out; the API then fails closed on protected branches.
@@ -12,6 +15,7 @@ import os
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -31,7 +35,7 @@ def load_results(root: Path) -> tuple[dict, dict]:
 
 def scan_context(env: dict) -> dict:
     event_name = env["GITHUB_EVENT_NAME"]
-    if event_name == "pull_request":
+    if event_name in ("pull_request", "pull_request_target"):
         pr = json.loads(Path(env["GITHUB_EVENT_PATH"]).read_text())["pull_request"]
         # Report on the PR head commit (what the check run attaches to), not the merge commit.
         return {"scan_type": "pull_request", "commit_sha": pr["head"]["sha"], "branch": pr["head"]["ref"],
@@ -43,6 +47,17 @@ def scan_context(env: dict) -> dict:
 def build_payload(root: Path, env: dict) -> dict:
     manifest, results = load_results(root)
     return {"repository": env["GITHUB_REPOSITORY"], **scan_context(env), "manifest": manifest, "results": results}
+
+
+def oidc_token(env: dict) -> str | None:
+    """Ask the Actions runtime for a GitHub OIDC token (needs `permissions: id-token: write`)."""
+    url, bearer = env.get("ACTIONS_ID_TOKEN_REQUEST_URL"), env.get("ACTIONS_ID_TOKEN_REQUEST_TOKEN")
+    if not url or not bearer:
+        return None
+    audience = urllib.parse.quote(env.get("COMMITSHIELD_OIDC_AUDIENCE", "commitshield"))
+    request = urllib.request.Request(f"{url}&audience={audience}", headers={"Authorization": f"bearer {bearer}"})
+    with urllib.request.urlopen(request, timeout=30) as response:
+        return json.load(response)["value"]
 
 
 def post(api_url: str, token: str, payload: dict, attempts: int = 3) -> dict:
@@ -78,13 +93,19 @@ def report(result: dict) -> str:
 def main() -> int:
     if len(sys.argv) != 2:
         sys.exit(__doc__)
-    api_url, token = os.environ.get("COMMITSHIELD_API_URL"), os.environ.get("COMMITSHIELD_TOKEN")
+    env = dict(os.environ)
+    api_url = env.get("COMMITSHIELD_API_URL")
+    try:
+        token = env.get("COMMITSHIELD_TOKEN") or oidc_token(env)
+    except (urllib.error.URLError, ValueError, KeyError) as exc:
+        print(f"::error::Could not get a GitHub OIDC token: {exc}")
+        return 1
     if not api_url or not token:
-        print("::error::COMMITSHIELD_API_URL (repo variable) and COMMITSHIELD_TOKEN (repo secret) must be set. "
-              "Pull requests from forks never receive secrets, so they cannot upload.")
+        print("::error::Set the COMMITSHIELD_API_URL repository variable, and give the job "
+              "`permissions: id-token: write` (or set a COMMITSHIELD_TOKEN secret).")
         return 1
     try:
-        result = post(api_url, token, build_payload(Path(sys.argv[1]), dict(os.environ)))
+        result = post(api_url, token, build_payload(Path(sys.argv[1]), env))
     except RuntimeError as exc:
         print(f"::error::CommitShield upload failed: {exc}")
         return 1

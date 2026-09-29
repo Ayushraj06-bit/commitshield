@@ -2,6 +2,7 @@
 
 import hashlib
 import secrets
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Annotated
 
@@ -10,6 +11,7 @@ from fastapi import Depends, HTTPException, Response, status
 from fastapi.security import APIKeyCookie, HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
 
+from app import oidc
 from app.config import settings
 from app.db import DB
 from app.models import Repository, User
@@ -82,13 +84,39 @@ def new_ci_token() -> tuple[str, str]:
     return token, hash_token(token)
 
 
-def ci_repository(db: DB, bearer: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)]) -> Repository:
-    if bearer is None or not bearer.credentials.startswith(CI_TOKEN_PREFIX):
-        raise _unauthorized("CI token required")
-    repo = db.scalar(select(Repository).where(Repository.ci_token_hash == hash_token(bearer.credentials)))
+@dataclass
+class CICaller:
+    repo: Repository
+    method: str  # "oidc" | "ci_token"
+    run: str | None = None  # "owner/repo run 123 attempt 1", from the OIDC claims
+
+
+def ci_caller(db: DB, bearer: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)]) -> CICaller:
+    """A CI upload proves itself with GitHub OIDC (preferred) or a per-repository CI token."""
+    if bearer is None:
+        raise _unauthorized("CI credentials required (GitHub OIDC token or CI token)")
+    token = bearer.credentials
+    if token.startswith(CI_TOKEN_PREFIX):
+        if not settings.allow_ci_tokens:
+            raise _unauthorized("CI tokens are disabled on this server; use GitHub OIDC")
+        repo = db.scalar(select(Repository).where(Repository.ci_token_hash == hash_token(token)))
+        if repo is None:
+            raise _unauthorized("Unknown CI token")
+        return CICaller(repo, "ci_token")
+    try:
+        claims = oidc.verify(token)
+    except oidc.OIDCError as exc:
+        raise _unauthorized(str(exc)) from None
+    repo = db.scalar(select(Repository).where(Repository.github_repo_id == int(claims["repository_id"])))
     if repo is None:
-        raise _unauthorized("Unknown CI token")
-    return repo
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Repository is not registered with CommitShield")
+    expected = oidc.expected_workflow_ref(claims.get("repository", ""), repo.default_branch)
+    if claims["workflow_ref"] != expected or claims.get("event_name") not in oidc.TRUSTED_EVENTS:
+        raise HTTPException(status.HTTP_403_FORBIDDEN,
+                            f"Uploads must come from {settings.oidc_workflow_path} on '{repo.default_branch}' "
+                            "(pull_request_target or push), not from a pull request's own workflow")
+    run = f"{claims.get('repository')} run {claims.get('run_id')} attempt {claims.get('run_attempt')}"
+    return CICaller(repo, "oidc", run)
 
 
-CIRepository = Annotated[Repository, Depends(ci_repository)]
+CICallerDep = Annotated[CICaller, Depends(ci_caller)]

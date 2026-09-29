@@ -20,7 +20,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 SCANNERS = HERE.parent / "scanners"
-TOOLING = ["run_scanners.py", "upload.py", "semgrep-pin.txt", "semgrep"]
+TOOLING = ["run_scanners.py", "upload.py", "semgrep-pin.txt", "semgrep", "config"]
 
 
 def git(*args: str, cwd: Path) -> str:
