@@ -25,6 +25,15 @@ services:
       postgres: { condition: service_healthy }
     command: sh -c "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload"
 
+  # Data retention: applies each repository's retention period once a day (audit events are never purged).
+  retention:
+    build: ./backend
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-commitshield}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-commitshield}
+    depends_on: [backend]  # backend applies migrations on start
+    command: sh -c "sleep 60; while true; do python -m app.cli purge; sleep 86400; done"
+
   frontend:
     image: node:24-alpine
     working_dir: /app

@@ -50,6 +50,14 @@ def db(engine):
         outer.rollback()
 
 
+@pytest.fixture(autouse=True)
+def fresh_rate_limits():
+    from app.security import limiter
+
+    limiter.reset()  # every test starts with empty rate-limit windows
+    yield
+
+
 @pytest.fixture
 def client(db):
     app.dependency_overrides[get_db] = lambda: db

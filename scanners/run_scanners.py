@@ -13,6 +13,7 @@ everywhere before anything is written. Exits 1 if any scanner failed, so callers
 
 import argparse
 import hashlib
+import re
 import io
 import json
 import os
@@ -21,12 +22,17 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import time
 import urllib.request
 from pathlib import Path
 
 RULES = Path(__file__).resolve().parent / "semgrep"
 DOCKER_ROOT = "/src"
 CONTEXT_LINES = 2
+MAX_CONTEXT_FILE_BYTES = 2 * 1024 * 1024
+SCAN_TIMEOUT_S = 900  # a hung scanner becomes "failed", so the API fails closed
+# BASE..HEAD made of SHAs or ref names; no leading "-" so nothing can be read as a git option.
+GIT_RANGE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_./-]*\.\.[A-Za-z0-9_][A-Za-z0-9_./-]*$")
 
 # Every scanner is pinned: Docker by digest, native by exact version + release SHA-256. Bump together.
 SCANNERS = {
@@ -83,10 +89,23 @@ def mask_gitleaks(leaks: list) -> list:
     return leaks
 
 
+def _inside(root: Path, path: str) -> Path | None:
+    """Resolve `path` under `root`, or None if it escapes it (../, absolute paths, or a symlink pointing
+    outside the checkout, which a malicious repository could use to exfiltrate runner files)."""
+    try:
+        resolved = (root / path).resolve(strict=True)
+        return resolved if resolved.is_file() and resolved.is_relative_to(root.resolve()) else None
+    except (OSError, ValueError, RuntimeError):
+        return None
+
+
 def _context(root: Path, path: str, start: int, end: int, secret: str = "") -> dict | None:
     """A few lines around a finding, read on the runner so the API never needs repository access."""
+    target = _inside(root, path)
+    if target is None or target.stat().st_size > MAX_CONTEXT_FILE_BYTES:
+        return None
     try:
-        text = (root / path).read_text(encoding="utf-8", errors="replace").splitlines()
+        text = target.read_text(encoding="utf-8", errors="replace").splitlines()
     except (OSError, ValueError):
         return None
     first = max(1, start - CONTEXT_LINES)
@@ -122,6 +141,8 @@ def _command(name: str, spec: dict, target: Path, native: bool, version: bool = 
              git_range: str | None = None) -> tuple[list[str], Path | None]:
     args = spec["version_args"] if version else spec["args"]
     if git_range and name == "gitleaks" and not version:
+        if not GIT_RANGE.fullmatch(git_range) or ".." in git_range.replace("..", "", 1):
+            raise ValueError(f"refusing suspicious git range {git_range!r}")
         # Every commit in the range, so a secret added and then deleted within a PR is still caught.
         args = ["git", ".", "--log-opts", git_range, *args[2:]]
     if native:
@@ -152,12 +173,14 @@ def run(name: str, spec: dict, target: Path, native: bool, git_range: str | None
             sys.stderr.write(f"{name}: expected version {spec['version']}, found {reported.strip()[:80]!r}\n")
             return status | {"exit_code": -1, "status": "failed"}, None
 
-    cmd, cwd = _command(name, spec, target, native, git_range=git_range)
+    started = time.monotonic()
     try:
-        proc = subprocess.run(cmd, cwd=cwd, capture_output=True, timeout=900)
+        cmd, cwd = _command(name, spec, target, native, git_range=git_range)
+        proc = subprocess.run(cmd, cwd=cwd, capture_output=True, timeout=SCAN_TIMEOUT_S)
         code, output, stderr = proc.returncode, proc.stdout, proc.stderr
-    except (OSError, subprocess.TimeoutExpired) as exc:
+    except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
         code, output, stderr = -1, b"", str(exc).encode()
+    status["duration_s"] = round(time.monotonic() - started, 2)
     if name == "osv-scanner" and code == 128 and not output.strip():
         output = b'{"results": []}'
     ok = code in spec["ok_exit_codes"]
@@ -171,6 +194,8 @@ def run(name: str, spec: dict, target: Path, native: bool, git_range: str | None
             output = json.dumps(data, indent=1).encode()
         except (ValueError, AttributeError, TypeError, KeyError):
             ok = False
+    if code == -1 and not ok:
+        stderr = stderr or b"timed out or could not start"
     if not ok:
         sys.stderr.write(f"{name} failed (exit {code}):\n{stderr.decode(errors='replace')[-2000:]}\n")
     return status | {"exit_code": code, "status": "ok" if ok else "failed"}, output if ok else None

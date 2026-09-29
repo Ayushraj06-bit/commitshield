@@ -29,7 +29,16 @@ class Settings(BaseSettings):
     slack_webhook_url: SecretStr = SecretStr("")
 
     max_upload_bytes: int = 25 * 1024 * 1024
-    retention_days: int = 365  # scan history kept per repository unless the repository overrides it
+    retention_days: int = 365
+
+    # Rate limits (requests per minute per client IP). Set TRUST_PROXY_HEADERS=true only behind a proxy
+    # you control (e.g. the cloudflared tunnel), so the real client IP is used.
+    rate_limit_enabled: bool = True
+    rate_limit_per_minute: int = 600
+    rate_limit_auth_per_minute: int = 20
+    rate_limit_upload_per_minute: int = 120
+    rate_limit_webhook_per_minute: int = 300
+    trust_proxy_headers: bool = False  # scan history kept per repository unless the repository overrides it
 
 
 settings = Settings()
