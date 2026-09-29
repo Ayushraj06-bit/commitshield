@@ -189,6 +189,8 @@ def test_scanner_commands_ignore_suppressions_from_the_scanned_repo(tmp_path):
     assert "--disable-nosem" in semgrep and "--no-rewrite-rule-ids" in semgrep
     assert any(a.startswith("--x-semgrepignore-filename=.commitshield-no-ignore-") for a in semgrep)
     assert not any(a.startswith("p/") for a in semgrep)  # no unpinned registry packs by default
+    # Nothing in the PR checkout is excluded: an excluded dir (e.g. any ".commitshield/") is a hiding place.
+    assert not any(a.startswith("--exclude") for a in semgrep)
     gitleaks, cwd = run_scanners._command("gitleaks", run_scanners.SCANNERS["gitleaks"], tmp_path, native=True)
     assert "--ignore-gitleaks-allow" in gitleaks and str(tmp_path) in gitleaks
     assert gitleaks[gitleaks.index("--config") + 1].endswith("gitleaks.toml")
