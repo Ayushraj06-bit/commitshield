@@ -173,7 +173,7 @@ export function Settings() {
   return (
     <>
       <PageHeader title="Settings" subtitle={isAdmin ? "System health, CI tokens, retention and roles" : "System health (admins manage tokens, retention and roles)"} />
-      <div className="grid gap-6 lg:grid-cols-2">
+      <div className="grid gap-6 *:min-w-0 lg:grid-cols-2">
         <div className="space-y-6"><SystemHealth /></div>
         <div className="space-y-6">
           {isAdmin && me && <UsersAndRoles me={me} />}

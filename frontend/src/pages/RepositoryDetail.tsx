@@ -73,7 +73,7 @@ export function RepositoryDetail() {
           <Button variant="primary" onClick={() => navigate(`/scans/${repo.data!.latest_scan_id}`)}>Open latest scan</Button>
         )}
       />
-      <div className="grid gap-6 lg:grid-cols-3">
+      <div className="grid gap-6 *:min-w-0 lg:grid-cols-3">
         <Card title="Scan history" className="lg:col-span-2">
           {scans.isPending ? <SkeletonRows rows={6} />
             : scans.error ? <ErrorState error={scans.error} retry={() => scans.refetch()} />
