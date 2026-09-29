@@ -1,0 +1,30 @@
+# CommitShield "strict" policy: the default for every repository without a saved policy.
+# Precedence and field meanings: policies/README.md
+name: strict
+description: >-
+  Blocks secrets and critical findings everywhere, and high findings on protected branches
+  unless an exception is approved. Missing or failed scanners block protected branches.
+
+protected_branches: [main, master, "release/*"]
+required_scanners: [semgrep, gitleaks, osv-scanner]
+
+# false = fail closed: a missing, failed or invalid scanner result BLOCKs a protected branch.
+fail_open: false
+
+# Findings whose scanner gave no usable severity are judged as this severity.
+unknown_severity_as: high
+
+# Rules an approved, unexpired exception may waive. Secrets and criticals cannot be waived here.
+exceptions_can_waive: [high, medium, low, info]
+
+# Effect of each rule: on a protected branch / on any other branch.
+actions:
+  secret:   {protected: BLOCK, other: BLOCK}
+  critical: {protected: BLOCK, other: BLOCK}
+  high:     {protected: BLOCK, other: WARN}
+  medium:   {protected: WARN,  other: WARN}
+  low:      {protected: PASS,  other: PASS}   # set to WARN to flag low findings
+  info:     {protected: PASS,  other: PASS}
+
+# Explainable risk score: sum of these weights over the findings that were judged.
+risk_weights: {critical: 10, high: 5, medium: 2, low: 1, info: 0}

@@ -1,0 +1,41 @@
+# CommitShield's own Semgrep rules. Versioned with the repo, so results don't drift
+# the way registry packs (downloaded at scan time) can.
+rules:
+  - id: commitshield.python.sql-string-building
+    languages: [python]
+    severity: ERROR
+    message: >-
+      SQL query is built with string concatenation or formatting, so input can change the
+      query (SQL injection). Pass values as parameters: cursor.execute(sql, params).
+    metadata:
+      category: security
+      confidence: HIGH
+      cwe: ["CWE-89: Improper Neutralization of Special Elements used in an SQL Command ('SQL Injection')"]
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/Query_Parameterization_Cheat_Sheet.html"]
+    patterns:
+      - pattern-either:
+          - pattern: $CUR.$EXEC("..." + $X, ...)
+          - pattern: $CUR.$EXEC("..." + $X + "...", ...)
+          - pattern: $CUR.$EXEC("..." % $X, ...)
+          - pattern: $CUR.$EXEC("...".format(...), ...)
+          - pattern: $CUR.$EXEC(f"...{$X}...", ...)
+      - metavariable-regex:
+          metavariable: $EXEC
+          regex: ^(execute|executemany|executescript)$
+
+  - id: commitshield.javascript.eval-non-literal
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: >-
+      eval() runs a non-literal value as code; if an attacker controls it they can run arbitrary
+      code. Parse the input instead (JSON.parse, or a dedicated expression parser).
+    metadata:
+      category: security
+      confidence: HIGH
+      cwe: ["CWE-95: Improper Neutralization of Directives in Dynamically Evaluated Code ('Eval Injection')"]
+      references: ["https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/eval#never_use_direct_eval!"]
+    patterns:
+      - pattern-either:
+          - pattern: eval($X)
+          - pattern: new Function(..., $X)
+      - pattern-not: eval("...")

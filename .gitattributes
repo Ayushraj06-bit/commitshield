@@ -1,0 +1,2 @@
+# LF everywhere: line numbers and fingerprints must not depend on the OS that checked out the repo.
+* text=auto eol=lf

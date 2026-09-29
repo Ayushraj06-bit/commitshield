@@ -1,0 +1,49 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-commitshield}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?copy .env.example to .env}
+      POSTGRES_DB: ${POSTGRES_DB:-commitshield}
+    ports: ["127.0.0.1:5432:5432"]
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 3s
+      retries: 20
+
+  backend:
+    build: ./backend
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-commitshield}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-commitshield}
+      WATCHFILES_FORCE_POLLING: "true" # file events don't cross Windows bind mounts
+    ports: ["127.0.0.1:8000:8000"]
+    # policies = YAML templates; scanners = CI scripts + samples, used by the tests
+    volumes: [./backend:/app, ./policies:/policies:ro, ./scanners:/scanners:ro]
+    depends_on:
+      postgres: { condition: service_healthy }
+    command: sh -c "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload"
+
+  frontend:
+    image: node:24-alpine
+    working_dir: /app
+    environment:
+      API_PROXY_TARGET: http://backend:8000
+      VITE_USE_POLLING: "true"
+    ports: ["127.0.0.1:5173:5173"]
+    volumes: [./frontend:/app, /app/node_modules]
+    depends_on: [backend]
+    command: sh -c "npm ci && npm run dev -- --host 0.0.0.0"
+
+  # Public HTTPS URL for GitHub (webhooks + CI uploads) during demos:
+  #   docker compose --profile tunnel up -d tunnel && docker compose logs tunnel | grep trycloudflare.com
+  # The quick-tunnel URL changes on every restart; see docs/github-app-setup.md.
+  tunnel:
+    profiles: [tunnel]
+    image: cloudflare/cloudflared:2026.9.3@sha256:072c067d25ccbe61d46e18f0d0723255f2bb5304f7317caa95b27031520ff92c
+    command: tunnel --no-autoupdate --url http://backend:8000
+    depends_on: [backend]
+
+volumes:
+  pgdata:
