@@ -51,7 +51,7 @@ SCANNERS = {
         "args": ["scan", "--config", "{rules}", "{registry}", "--json", "--metrics", "off",
                  "--disable-version-check", "--quiet", "--disable-nosem", "--no-rewrite-rule-ids",
                  "--x-semgrepignore-filename={nonce}", "."],
-        "version_args": ["--version"],
+        "version_args": ["--version", "--disable-version-check"],  # no call to semgrep.dev
         "ok_exit_codes": {0},
     },
     "gitleaks": {
@@ -240,7 +240,7 @@ def run(name: str, spec: dict, target: Path, native: bool, git_range: str | None
         cmd, cwd = _command(name, spec, target, native, version=True)
         try:
             reported = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, timeout=60).stdout
-        except OSError:
+        except (OSError, subprocess.TimeoutExpired):  # recorded as failed below, so the API fails closed
             reported = ""
         if spec["version"] not in reported:
             sys.stderr.write(f"{name}: expected version {spec['version']}, found {reported.strip()[:80]!r}\n")
