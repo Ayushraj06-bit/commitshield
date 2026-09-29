@@ -57,8 +57,8 @@ def fetch_github_user(code: str) -> dict:
 @router.get("/github/login", status_code=status.HTTP_302_FOUND)
 def github_login():
     """Redirects to GitHub. Only public profile data is requested (no OAuth scopes)."""
-    if not settings.github_client_id:
-        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "GitHub OAuth is not configured")
+    if not settings.github_client_id:  # back to the login page, which explains how to configure it
+        return RedirectResponse(f"{settings.frontend_url}/login?error=oauth_not_configured", status.HTTP_302_FOUND)
     state = secrets.token_urlsafe(32)
     query = urlencode({"client_id": settings.github_client_id,
                        "redirect_uri": settings.github_oauth_redirect_url, "state": state})

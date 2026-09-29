@@ -196,6 +196,10 @@ def test_repositories_and_scan_history(client, ci, make_user, upload_payload):
     assert (repo["full_name"], repo["has_ci_token"]) == (REPO, True)
     assert (repo["latest_scan_id"], repo["latest_outcome"]) == (latest["scan_id"], "PASS")
 
+    single = client.get(f"/api/repositories/{ci.repo.id}", headers=headers).json()
+    assert (single["full_name"], single["latest_outcome"]) == (REPO, "PASS")
+    assert client.get("/api/repositories/999999", headers=headers).status_code == 404
+
     scans = client.get(f"/api/repositories/{ci.repo.id}/scans", headers=headers).json()
     assert scans["total"] == 2 and [s["outcome"] for s in scans["items"]] == ["PASS", "BLOCK"]  # newest first
 
@@ -223,7 +227,8 @@ def test_dashboard_summary(client, ci, make_user, upload_payload):
 
 
 def test_login_redirects_to_github_with_state(client, monkeypatch):
-    assert client.get("/api/auth/github/login", follow_redirects=False).status_code == 503  # not configured
+    unconfigured = client.get("/api/auth/github/login", follow_redirects=False)
+    assert unconfigured.headers["location"] == f"{settings.frontend_url}/login?error=oauth_not_configured"
     monkeypatch.setattr(settings, "github_client_id", "client-123")
     r = client.get("/api/auth/github/login", follow_redirects=False)
     assert r.status_code == 302 and r.headers["location"].startswith("https://github.com/login/oauth/authorize")

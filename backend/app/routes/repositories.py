@@ -52,6 +52,18 @@ def list_repositories(db: DB, user: CurrentUser, params: PageParams):
         latest_risk_score=r.risk_score, latest_scan_at=r.started_at))
 
 
+@router.get("/{repository_id}", response_model=RepositoryOut)
+def get_repository(repository_id: int, db: DB, user: CurrentUser):
+    latest = latest_scans()
+    row = db.execute(select(Repository, latest.c.scan_id, latest.c.outcome, latest.c.risk_score, latest.c.started_at)
+                     .outerjoin(latest, latest.c.repository_id == Repository.id)
+                     .where(Repository.id == repository_id)).first()
+    if row is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"Repository {repository_id} not found")
+    return _repository_out(row.Repository, latest_scan_id=row.scan_id, latest_outcome=row.outcome,
+                           latest_risk_score=row.risk_score, latest_scan_at=row.started_at)
+
+
 @router.post("", response_model=RepositoryOut, status_code=status.HTTP_201_CREATED)
 def create_repository(body: RepositoryCreate, db: DB, admin: Admin):
     repo = Repository(**body.model_dump())
