@@ -3,6 +3,8 @@ import type { Outcome } from "../lib/types";
 
 const SHIELD = "M32 4 8 13v16.5C8 44.6 18.2 56.4 32 60c13.8-3.6 24-15.4 24-30.5V13L32 4Z";
 const COLOR: Record<Outcome, string> = { PASS: "#22C55E", WARN: "#F59E0B", BLOCK: "#EF4444" };
+// Text uses the theme's AA-contrast inks; the shield graphic keeps the bright status colour (3:1 is enough there).
+const INK: Record<Outcome, string> = { PASS: "text-pass-ink", WARN: "text-warn-ink", BLOCK: "text-block-ink" };
 const LABEL: Record<Outcome, string> = { PASS: "Passed", WARN: "Passed with warnings", BLOCK: "Blocked" };
 
 /**
@@ -60,7 +62,7 @@ export function DecisionBadge({ outcome, size = 96, showLabel = true }:
         )}
       </motion.svg>
       {showLabel && (
-        <span className="text-lg font-semibold tracking-wide" style={{ color }}>
+        <span className={`text-lg font-semibold tracking-wide ${INK[outcome]}`}>
           {outcome}
         </span>
       )}

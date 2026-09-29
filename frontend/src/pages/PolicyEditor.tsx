@@ -26,7 +26,7 @@ function YamlEditor({ value, onChange, errorLines }: { value: string; onChange: 
   const lines = value.split("\n").length;
   return (
     <div className="flex h-[32rem] overflow-hidden rounded-lg border border-line bg-canvas focus-within:border-accent">
-      <div ref={gutter} className="select-none overflow-hidden border-r border-line py-3 text-right font-mono text-xs leading-6 text-muted/70" aria-hidden>
+      <div ref={gutter} className="select-none overflow-hidden border-r border-line py-3 text-right font-mono text-xs leading-6 text-muted" aria-hidden>
         {Array.from({ length: lines }, (_, i) => (
           <div key={i} className={cx("px-3", errorLines.has(i + 1) && "bg-block/15 text-block-ink")}>{i + 1}</div>
         ))}
