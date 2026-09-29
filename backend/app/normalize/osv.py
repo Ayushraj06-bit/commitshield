@@ -147,6 +147,7 @@ def parse(data: bytes, repo: str) -> list[NormalizedFinding]:
                             else f"No fixed version of {pkg.name} is published; replace or remove it, "
                             "or request a time-limited exception."
                         ),
+                        reference_url=f"https://osv.dev/vulnerability/{advisory}",
                         source_ids=sorted(set(group.ids) | set(group.aliases)),
                     )
                 )

@@ -54,7 +54,7 @@ the **source** means only the CommitShield App's check run counts. Always pin th
 
 1. Open a PR from `vulnerable-demo` into `main`. The merge box shows **CommitShield: queued**, then
    **failure**, and the **Merge** button is disabled ("Required statuses must pass").
-2. Push the fix (`python demo-repo/build_demo_repo.py --fix <repo> && git push`). The check turns
+2. Push the fix (`python demo-repo/build_demo_repo.py --fix <repo>`, then `git push --force-with-lease`). The check turns
    **success** and **Merge** is enabled.
 3. Stop the tunnel and push another commit. The check stays **queued** and the PR stays blocked. That is fail-closed working as intended.
 

@@ -76,16 +76,19 @@ def app_jwt() -> str:
 
 
 # ponytail: per-process token cache; move to Redis/DB if the API runs several workers that hammer GitHub.
-_tokens: dict[tuple[int, int], tuple[str, float]] = {}
+_tokens: dict[tuple, tuple[str, float]] = {}
+CHECKS_ONLY = {"checks": "write"}
 
 
-def installation_token(installation_id: int, repository_id: int) -> str:
-    """Token limited to ONE repository and ONLY checks:write, cached until 5 minutes before expiry."""
-    key = (installation_id, repository_id)
+def installation_token(installation_id: int, repository_id: int, permissions: dict | None = None) -> str:
+    """Token limited to ONE repository and only the given permissions (default checks:write),
+    cached until 5 minutes before expiry."""
+    permissions = permissions or CHECKS_ONLY
+    key = (installation_id, repository_id, tuple(sorted(permissions.items())))
     if (cached := _tokens.get(key)) and cached[1] - time.time() > 300:
         return cached[0]
     data = request("POST", f"/app/installations/{installation_id}/access_tokens", app_jwt(),
-                   {"repository_ids": [repository_id], "permissions": {"checks": "write"}})
+                   {"repository_ids": [repository_id], "permissions": permissions})
     expires = datetime.fromisoformat(data["expires_at"].replace("Z", "+00:00")).timestamp()
     _tokens[key] = (data["token"], expires)
     return data["token"]

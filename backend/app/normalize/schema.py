@@ -8,6 +8,8 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from app.redact import redact
 
 MAX_TEXT_CHARS = 2000
+MAX_SNIPPET_LINES = 12
+MAX_SNIPPET_LINE_CHARS = 300
 
 Tool = Literal["semgrep", "gitleaks", "osv-scanner"]
 
@@ -41,6 +43,26 @@ def clean_path(path: str) -> str:
     return path
 
 
+class Snippet(BaseModel):
+    """A few lines of code around a finding, captured on the CI runner. Always redacted and size-capped."""
+
+    start: int = Field(ge=1)
+    lines: list[str] = Field(max_length=MAX_SNIPPET_LINES)
+
+    @field_validator("lines")
+    @classmethod
+    def _redact_lines(cls, lines: list[str]) -> list[str]:
+        return [redact(line)[:MAX_SNIPPET_LINE_CHARS] for line in lines]
+
+
+def snippet_from(context: object) -> "Snippet | None":
+    """Parse the runner's optional {"start", "lines"} context; anything malformed is dropped, not fatal."""
+    try:
+        return Snippet.model_validate(context) if context else None
+    except ValueError:
+        return None
+
+
 class NormalizedFinding(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -59,6 +81,8 @@ class NormalizedFinding(BaseModel):
     fixed_version: str | None = Field(default=None, max_length=100)
     message_redacted: str
     remediation: str | None = None
+    reference_url: str | None = Field(default=None, max_length=500, pattern=r"^https://")
+    snippet: Snippet | None = None
     source_ids: list[str] = Field(min_length=1)
 
     @field_validator("message_redacted", "remediation")

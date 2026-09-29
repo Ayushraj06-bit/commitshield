@@ -1,0 +1,5 @@
+# The CI pipeline and scanner tooling decide what may merge. Changes to them need a code owner's
+# review ("Require review from Code Owners" in the branch ruleset). Replace with your GitHub handle.
+/.github/        @your-github-handle
+/.commitshield/  @your-github-handle
+/.semgrepignore  @your-github-handle

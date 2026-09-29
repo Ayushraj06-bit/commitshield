@@ -45,6 +45,7 @@ def latest_scans():
     return (
         select(Scan.id.label("scan_id"), Scan.repository_id, Scan.started_at, Decision.outcome, Decision.risk_score)
         .outerjoin(Decision, Decision.scan_id == Scan.id)
+        .where(Scan.status != "superseded")
         .ext(distinct_on(Scan.repository_id))
         .order_by(Scan.repository_id, Scan.started_at.desc(), Scan.id.desc())
         .subquery()

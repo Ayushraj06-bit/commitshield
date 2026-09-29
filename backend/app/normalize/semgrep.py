@@ -4,7 +4,7 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
-from app.normalize.schema import NormalizedFinding, Severity, clean_path, fingerprint
+from app.normalize.schema import NormalizedFinding, Severity, clean_path, fingerprint, snippet_from
 
 TOOL = "semgrep"
 LOCAL_RULE_NAMESPACE = "commitshield."  # every rule in scanners/semgrep/ has an ID starting with this
@@ -30,6 +30,7 @@ class _Extra(BaseModel):
     severity: str
     metadata: dict[str, Any] = {}
     fix: str | None = None
+    commitshield_context: dict[str, Any] | None = None  # added by run_scanners.py on the runner
 
 
 class _Result(BaseModel):
@@ -58,6 +59,8 @@ def parse(data: bytes, repo: str) -> list[NormalizedFinding]:
         confidence = str(r.extra.metadata.get("confidence", "")).lower()
         refs = r.extra.metadata.get("references")
         ref = refs[0] if isinstance(refs, list) and refs else refs if isinstance(refs, str) else None
+        link = next((u for u in (r.extra.metadata.get("source"), ref) if isinstance(u, str) and u.startswith("https://")),
+                    None)
         findings.append(
             NormalizedFinding(
                 fingerprint=fingerprint(TOOL, r.check_id, repo, path, r.start.line),
@@ -78,6 +81,8 @@ def parse(data: bytes, repo: str) -> list[NormalizedFinding]:
                     if part
                 )
                 or None,
+                reference_url=link[:500] if link else None,
+                snippet=snippet_from(r.extra.commitshield_context),
                 source_ids=[f"{r.check_id}@{path}:{r.start.line}:{r.start.col}"],
             )
         )

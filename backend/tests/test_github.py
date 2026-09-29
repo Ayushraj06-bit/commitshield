@@ -26,6 +26,7 @@ class FakeGitHub:
 
     def __init__(self):
         self.calls, self.script, self.existing_checks, self.installation = [], [], [], {"id": 99}
+        self.comments = []
 
     def __call__(self, method, url, headers, body):
         path = url.removeprefix(settings.github_api_url)
@@ -42,6 +43,10 @@ class FakeGitHub:
             return (200, self.installation) if self.installation else (404, None)
         if "/check-runs?" in path:
             return 200, {"check_runs": self.existing_checks}
+        if "/issues/" in path and path.split("?")[0].endswith("/comments"):
+            return (200, self.comments) if method == "GET" else (201, {"id": 900})
+        if method == "PATCH" and "/issues/comments/" in path:
+            return 200, {"id": int(path.rsplit("/", 1)[1])}
         if method == "POST" and path.endswith("/check-runs"):
             return 201, {"id": 1001}
         if method == "PATCH":

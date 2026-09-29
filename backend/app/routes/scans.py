@@ -3,11 +3,13 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, HTTPException, Query, Response, status
 from sqlalchemy import func, select
 
-from app import checks
+from app import checks, notify, reports
 from app.auth import CIRepository, CurrentUser
 from app.db import DB
 from app.engine import DecisionDoc
+from app.audit import audit
 from app.ingest import decision_doc, ingest
+from app.routes.exceptions import latest_for
 from app.models import Decision, Finding, Repository, Scan
 from app.normalize.schema import Severity, Tool
 from app.queries import SEVERITY_SORT, PageParams, paginate, scan_fields
@@ -39,8 +41,10 @@ def upload_results(payload: UploadPayload, repo: CIRepository, db: DB, response:
         response.status_code = status.HTTP_200_OK
     # Also on replays: a CI re-run then repairs a check run whose first publish failed.
     check_run = checks.publish_decision(db, repo, scan, decision)
+    doc = decision_doc(decision, scan, repo.full_name)
+    notifications = notify.after_decision(db, repo, scan, doc, created)
     return UploadResult(scan_id=scan.id, created=created, finding_count=count, check_run=check_run,
-                        decision=decision_doc(decision, scan, repo.full_name))
+                        notifications=notifications, decision=doc)
 
 
 @router.get("/scans/{scan_id}", response_model=ScanDetail)
@@ -108,5 +112,24 @@ def get_finding(finding_id: int, db: DB, user: CurrentUser):
         raise HTTPException(status.HTTP_404_NOT_FOUND, f"Finding {finding_id} not found")
     f = row.Finding
     return FindingDetail(**FindingOut.model_validate(f).model_dump(), remediation=f.remediation,
-                         source_ids=f.source_ids, first_seen=f.first_seen, last_seen=f.last_seen,
-                         repository_id=row.repository_id, repository=row.full_name, commit_sha=row.commit_sha)
+                         reference_url=f.reference_url, snippet=f.snippet, source_ids=f.source_ids,
+                         first_seen=f.first_seen, last_seen=f.last_seen, repository_id=row.repository_id,
+                         repository=row.full_name, commit_sha=row.commit_sha,
+                         exception=latest_for(db, row.repository_id, f.fingerprint))
+
+
+REPORT_TYPES = {"json": "application/json", "csv": "text/csv; charset=utf-8", "pdf": "application/pdf"}
+
+
+@router.get("/scans/{scan_id}/report", response_class=Response,
+            responses={200: {"content": {t: {} for t in REPORT_TYPES.values()},
+                             "description": "The report file (attachment)"}})
+def scan_report(scan_id: int, db: DB, user: CurrentUser, format: Literal["json", "csv", "pdf"] = "json"):
+    """Export a scan: decision, reasons, counts, policy and tool versions, and findings. Secrets redacted."""
+    data = reports.collect(db, scan_id)
+    body = {"json": reports.to_json, "csv": reports.to_csv, "pdf": reports.to_pdf}[format](data)
+    audit(db, user.id, "report.exported", "scan", scan_id, format=format)
+    db.commit()
+    return Response(body, media_type=REPORT_TYPES[format], headers={
+        "Content-Disposition": f'attachment; filename="commitshield-scan-{scan_id}.{format}"',
+        "Cache-Control": "no-store"})

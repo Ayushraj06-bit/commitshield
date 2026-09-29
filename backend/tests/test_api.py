@@ -207,7 +207,11 @@ def test_dashboard_summary(client, ci, make_user, upload_payload):
 
     summary = client.get("/api/dashboard/summary", headers=headers).json()
     assert summary["totals"]["scans"] == 2 and summary["totals"]["repositories"] == 1
-    assert summary["totals"]["open_findings_latest"] == 0  # latest scan is the clean baseline
+    totals = summary["totals"]
+    assert totals["open_findings"] == totals["open_criticals"] == 0  # latest scan is the clean baseline
+    assert totals["blocked_prs"] == 0 and totals["pass_rate_30d"] == 0.5  # PR #1's latest scan passed
+    assert [s["outcome"] for s in summary["recent_scans"]] == ["PASS", "BLOCK"]
+    assert summary["recent_scans"][0]["repository"] == REPO
     assert summary["outcomes_30d"] == {"PASS": 1, "WARN": 0, "BLOCK": 1}
     assert summary["outcome_ratio_30d"]["BLOCK"] == 0.5
     assert len(summary["severity_trend"]) == 30

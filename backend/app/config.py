@@ -23,7 +23,13 @@ class Settings(BaseSettings):
     github_webhook_secret: SecretStr = SecretStr("")
     github_api_url: str = "https://api.github.com"
 
+    # Notifications. PR comments need the App's "Pull requests: write" permission.
+    pr_comments: bool = True
+    slack_notifications: bool = False  # flag; also needs SLACK_WEBHOOK_URL
+    slack_webhook_url: SecretStr = SecretStr("")
+
     max_upload_bytes: int = 25 * 1024 * 1024
+    retention_days: int = 365  # scan history kept per repository unless the repository overrides it
 
 
 settings = Settings()

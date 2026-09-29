@@ -3,7 +3,7 @@
   "info": {
     "title": "CommitShield API",
     "description": "Risk-aware secure code integration. CI uploads raw Semgrep, Gitleaks and OSV-Scanner output; the API normalizes it, applies the repository policy and returns PASS / WARN / BLOCK with reasons.\n\nAuth: dashboard users sign in with GitHub (session cookie, or `Authorization: Bearer <session JWT>`). CI uploads use a per-repository `Bearer cst_...` token.",
-    "version": "0.5.0"
+    "version": "0.8.0"
   },
   "paths": {
     "/api/auth/github/login": {
@@ -494,6 +494,172 @@
         }
       }
     },
+    "/api/repositories/{repository_id}/policy/versions": {
+      "get": {
+        "tags": [
+          "repositories"
+        ],
+        "summary": "Policy Versions",
+        "description": "Every saved version, newest first, ending with version 0 (the strict template the repo started on).",
+        "operationId": "policy_versions_api_repositories__repository_id__policy_versions_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "repository_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Repository Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PolicyVersion"
+                  },
+                  "title": "Response Policy Versions Api Repositories  Repository Id  Policy Versions Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/repositories/{repository_id}/policy/summary": {
+      "get": {
+        "tags": [
+          "repositories"
+        ],
+        "summary": "Policy Summary",
+        "description": "What the current policy does, readable by every signed-in user (editing stays maintainer+).",
+        "operationId": "policy_summary_api_repositories__repository_id__policy_summary_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "repository_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Repository Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicySummary"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/repositories/{repository_id}/settings": {
+      "patch": {
+        "tags": [
+          "repositories"
+        ],
+        "summary": "Update Settings",
+        "operationId": "update_settings_api_repositories__repository_id__settings_patch",
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "repository_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Repository Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RepositorySettings"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RepositoryOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/scans/results": {
       "post": {
         "tags": [
@@ -869,6 +1035,387 @@
         }
       }
     },
+    "/api/scans/{scan_id}/report": {
+      "get": {
+        "tags": [
+          "scans"
+        ],
+        "summary": "Scan Report",
+        "description": "Export a scan: decision, reasons, counts, policy and tool versions, and findings. Secrets redacted.",
+        "operationId": "scan_report_api_scans__scan_id__report_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "scan_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Scan Id"
+            }
+          },
+          {
+            "name": "format",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "json",
+                "csv",
+                "pdf"
+              ],
+              "type": "string",
+              "default": "json",
+              "title": "Format"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The report file (attachment)",
+            "content": {
+              "application/json": {},
+              "text/csv; charset=utf-8": {},
+              "application/pdf": {}
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/findings/{finding_id}/exceptions": {
+      "post": {
+        "tags": [
+          "exceptions"
+        ],
+        "summary": "Request Exception",
+        "description": "Ask for this finding (by fingerprint, in this repository) to be waived until `expires_at`.",
+        "operationId": "request_exception_api_findings__finding_id__exceptions_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "finding_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Finding Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExceptionCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExceptionOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/exceptions": {
+      "get": {
+        "tags": [
+          "exceptions"
+        ],
+        "summary": "List Exceptions",
+        "operationId": "list_exceptions_api_exceptions_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "repository_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Repository Id"
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "pending",
+                    "awaiting_second_approval",
+                    "active",
+                    "expired",
+                    "rejected",
+                    "revoked"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "State"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1,
+              "title": "Page"
+            }
+          },
+          {
+            "name": "page_size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 50,
+              "title": "Page Size"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_ExceptionOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/exceptions/{exception_id}/approve": {
+      "post": {
+        "tags": [
+          "exceptions"
+        ],
+        "summary": "Approve",
+        "description": "Reviewer or above, never the requester. High/critical need two different approvers; the exception\nbecomes active only with the last required approval. The database enforces these rules too.",
+        "operationId": "approve_api_exceptions__exception_id__approve_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "exception_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Exception Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExceptionOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/exceptions/{exception_id}/reject": {
+      "post": {
+        "tags": [
+          "exceptions"
+        ],
+        "summary": "Reject",
+        "operationId": "reject_api_exceptions__exception_id__reject_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "exception_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Exception Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExceptionOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/exceptions/{exception_id}/revoke": {
+      "post": {
+        "tags": [
+          "exceptions"
+        ],
+        "summary": "Revoke",
+        "description": "Reviewers can revoke any exception; the requester can withdraw their own.",
+        "operationId": "revoke_api_exceptions__exception_id__revoke_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "exception_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Exception Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExceptionOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/dashboard/summary": {
       "get": {
         "tags": [
@@ -883,6 +1430,195 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/DashboardSummary"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ]
+      }
+    },
+    "/api/audit-events": {
+      "get": {
+        "tags": [
+          "system"
+        ],
+        "summary": "List Audit Events",
+        "description": "Append-only audit trail, newest first. `event_type` matches a prefix (e.g. `exception.`).",
+        "operationId": "list_audit_events_api_audit_events_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "event_type",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Event Type"
+            }
+          },
+          {
+            "name": "object_type",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Object Type"
+            }
+          },
+          {
+            "name": "object_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Object Id"
+            }
+          },
+          {
+            "name": "actor_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Actor Id"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1,
+              "title": "Page"
+            }
+          },
+          {
+            "name": "page_size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 50,
+              "title": "Page Size"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_AuditEventOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/system/status": {
+      "get": {
+        "tags": [
+          "system"
+        ],
+        "summary": "System Status",
+        "description": "Integrations and the scanner versions actually seen in recent CI runs.",
+        "operationId": "system_status_api_system_status_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SystemStatus"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ]
+      }
+    },
+    "/api/system/retention/run": {
+      "post": {
+        "tags": [
+          "system"
+        ],
+        "summary": "Run Retention",
+        "description": "Delete scan history older than each repository's retention period (latest scan always kept).\nAudit events are never deleted.",
+        "operationId": "run_retention_api_system_retention_run_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RetentionResult"
                 }
               }
             }
@@ -1104,6 +1840,51 @@
         }
       }
     },
+    "/api/policies/validate": {
+      "post": {
+        "tags": [
+          "repositories"
+        ],
+        "summary": "Validate Policy",
+        "description": "Dry run for the policy editor: validates without saving and returns the hash it would get.",
+        "operationId": "validate_policy_api_policies_validate_post",
+        "requestBody": {
+          "content": {
+            "application/yaml": {
+              "schema": {
+                "type": "string"
+              }
+            },
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyValidation"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ]
+      }
+    },
     "/api/policies/templates": {
       "get": {
         "tags": [
@@ -1222,6 +2003,71 @@
         ],
         "title": "Actions"
       },
+      "AuditEventOut": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "actor_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actor Id"
+          },
+          "actor_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actor Name",
+            "description": "None = system (CI, webhooks)"
+          },
+          "event_type": {
+            "type": "string",
+            "title": "Event Type"
+          },
+          "object_type": {
+            "type": "string",
+            "title": "Object Type"
+          },
+          "object_id": {
+            "type": "string",
+            "title": "Object Id"
+          },
+          "metadata": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Metadata"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "actor_id",
+          "actor_name",
+          "event_type",
+          "object_type",
+          "object_id",
+          "metadata",
+          "created_at"
+        ],
+        "title": "AuditEventOut"
+      },
       "CITokenOut": {
         "properties": {
           "repository_id": {
@@ -1244,11 +2090,14 @@
       "DashboardSummary": {
         "properties": {
           "totals": {
-            "additionalProperties": {
-              "type": "integer"
+            "$ref": "#/components/schemas/Totals"
+          },
+          "recent_scans": {
+            "items": {
+              "$ref": "#/components/schemas/RecentScan"
             },
-            "type": "object",
-            "title": "Totals"
+            "type": "array",
+            "title": "Recent Scans"
           },
           "severity_trend": {
             "items": {
@@ -1284,6 +2133,7 @@
         "type": "object",
         "required": [
           "totals",
+          "recent_scans",
           "severity_trend",
           "outcomes_30d",
           "outcome_ratio_30d",
@@ -1385,6 +2235,190 @@
           "evaluated_at"
         ],
         "title": "DecisionDoc"
+      },
+      "ExceptionCreate": {
+        "properties": {
+          "reason": {
+            "type": "string",
+            "maxLength": 1000,
+            "minLength": 10,
+            "title": "Reason"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Expires At",
+            "description": "Must be in the future and at most 90 days away"
+          }
+        },
+        "type": "object",
+        "required": [
+          "reason",
+          "expires_at"
+        ],
+        "title": "ExceptionCreate"
+      },
+      "ExceptionOut": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "fingerprint": {
+            "type": "string",
+            "title": "Fingerprint"
+          },
+          "repository_id": {
+            "type": "integer",
+            "title": "Repository Id"
+          },
+          "summary": {
+            "type": "string",
+            "title": "Summary"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason"
+          },
+          "severity": {
+            "type": "string",
+            "title": "Severity"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "approved",
+              "rejected",
+              "revoked"
+            ],
+            "title": "Status"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "awaiting_second_approval",
+              "active",
+              "expired",
+              "rejected",
+              "revoked"
+            ],
+            "title": "State"
+          },
+          "active": {
+            "type": "boolean",
+            "title": "Active",
+            "description": "approved and not yet expired: the policy engine applies it"
+          },
+          "required_approvals": {
+            "type": "integer",
+            "title": "Required Approvals",
+            "description": "2 for high/critical findings"
+          },
+          "approvals": {
+            "type": "integer",
+            "title": "Approvals"
+          },
+          "requested_by": {
+            "type": "integer",
+            "title": "Requested By"
+          },
+          "requested_by_name": {
+            "type": "string",
+            "title": "Requested By Name"
+          },
+          "approved_by": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approved By"
+          },
+          "approved_by_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approved By Name"
+          },
+          "second_approver_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Second Approver Id"
+          },
+          "second_approver_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Second Approver Name"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Expires At"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "decided_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "fingerprint",
+          "repository_id",
+          "summary",
+          "reason",
+          "severity",
+          "status",
+          "state",
+          "active",
+          "required_approvals",
+          "approvals",
+          "requested_by",
+          "requested_by_name",
+          "approved_by",
+          "approved_by_name",
+          "second_approver_id",
+          "second_approver_name",
+          "expires_at",
+          "created_at",
+          "decided_at"
+        ],
+        "title": "ExceptionOut"
       },
       "FindingDetail": {
         "properties": {
@@ -1534,6 +2568,28 @@
             ],
             "title": "Remediation"
           },
+          "reference_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reference Url"
+          },
+          "snippet": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Snippet"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Code around the finding, captured in CI, secrets masked"
+          },
           "source_ids": {
             "items": {
               "type": "string"
@@ -1562,6 +2618,17 @@
           "commit_sha": {
             "type": "string",
             "title": "Commit Sha"
+          },
+          "exception": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExceptionOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Latest exception for this fingerprint"
           }
         },
         "type": "object",
@@ -1584,6 +2651,8 @@
           "message_redacted",
           "status",
           "remediation",
+          "reference_url",
+          "snippet",
           "source_ids",
           "first_seen",
           "last_seen",
@@ -1788,6 +2857,68 @@
           "scanners"
         ],
         "title": "Manifest"
+      },
+      "Page_AuditEventOut_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AuditEventOut"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "page": {
+            "type": "integer",
+            "title": "Page"
+          },
+          "page_size": {
+            "type": "integer",
+            "title": "Page Size"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "total",
+          "page",
+          "page_size"
+        ],
+        "title": "Page[AuditEventOut]"
+      },
+      "Page_ExceptionOut_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ExceptionOut"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "page": {
+            "type": "integer",
+            "title": "Page"
+          },
+          "page_size": {
+            "type": "integer",
+            "title": "Page Size"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "total",
+          "page",
+          "page_size"
+        ],
+        "title": "Page[ExceptionOut]"
       },
       "Page_FindingOut_": {
         "properties": {
@@ -2061,6 +3192,71 @@
         ],
         "title": "PolicyOut"
       },
+      "PolicySummary": {
+        "properties": {
+          "repository_id": {
+            "type": "integer",
+            "title": "Repository Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version"
+          },
+          "is_default": {
+            "type": "boolean",
+            "title": "Is Default"
+          },
+          "policy_hash": {
+            "type": "string",
+            "title": "Policy Hash"
+          },
+          "protected_branches": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Protected Branches"
+          },
+          "fail_open": {
+            "type": "boolean",
+            "title": "Fail Open"
+          },
+          "exceptions_can_waive": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Exceptions Can Waive"
+          },
+          "actions": {
+            "additionalProperties": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "type": "object",
+            "title": "Actions"
+          }
+        },
+        "type": "object",
+        "required": [
+          "repository_id",
+          "name",
+          "version",
+          "is_default",
+          "policy_hash",
+          "protected_branches",
+          "fail_open",
+          "exceptions_can_waive",
+          "actions"
+        ],
+        "title": "PolicySummary"
+      },
       "PolicyTemplate": {
         "properties": {
           "name": {
@@ -2087,6 +3283,92 @@
           "policy_yaml"
         ],
         "title": "PolicyTemplate"
+      },
+      "PolicyValidation": {
+        "properties": {
+          "valid": {
+            "type": "boolean",
+            "title": "Valid"
+          },
+          "policy_hash": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Policy Hash"
+          },
+          "errors": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Errors",
+            "default": []
+          }
+        },
+        "type": "object",
+        "required": [
+          "valid"
+        ],
+        "title": "PolicyValidation"
+      },
+      "PolicyVersion": {
+        "properties": {
+          "version": {
+            "type": "integer",
+            "title": "Version"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "policy_hash": {
+            "type": "string",
+            "title": "Policy Hash"
+          },
+          "policy_yaml": {
+            "type": "string",
+            "title": "Policy Yaml"
+          },
+          "created_by_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created By Name"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "version",
+          "name",
+          "policy_hash",
+          "policy_yaml",
+          "created_by_name",
+          "created_at"
+        ],
+        "title": "PolicyVersion"
       },
       "Reason": {
         "properties": {
@@ -2124,6 +3406,126 @@
           "explanation"
         ],
         "title": "Reason"
+      },
+      "RecentScan": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "repository_id": {
+            "type": "integer",
+            "title": "Repository Id"
+          },
+          "commit_sha": {
+            "type": "string",
+            "title": "Commit Sha"
+          },
+          "scan_type": {
+            "type": "string",
+            "enum": [
+              "pull_request",
+              "push",
+              "manual"
+            ],
+            "title": "Scan Type"
+          },
+          "branch": {
+            "type": "string",
+            "title": "Branch"
+          },
+          "base_branch": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Branch"
+          },
+          "pr_number": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pr Number"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "started_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Started At"
+          },
+          "completed_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completed At"
+          },
+          "outcome": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "PASS",
+                  "WARN",
+                  "BLOCK"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome"
+          },
+          "risk_score": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Risk Score"
+          },
+          "repository": {
+            "type": "string",
+            "title": "Repository"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "repository_id",
+          "commit_sha",
+          "scan_type",
+          "branch",
+          "base_branch",
+          "pr_number",
+          "status",
+          "started_at",
+          "completed_at",
+          "outcome",
+          "risk_score",
+          "repository"
+        ],
+        "title": "RecentScan"
       },
       "RepositoryCreate": {
         "properties": {
@@ -2174,6 +3576,23 @@
           "has_ci_token": {
             "type": "boolean",
             "title": "Has Ci Token"
+          },
+          "app_installed": {
+            "type": "boolean",
+            "title": "App Installed",
+            "default": false
+          },
+          "retention_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retention Days",
+            "description": "None = the system default"
           },
           "latest_scan_id": {
             "anyOf": [
@@ -2235,6 +3654,47 @@
           "has_ci_token"
         ],
         "title": "RepositoryOut"
+      },
+      "RepositorySettings": {
+        "properties": {
+          "retention_days": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 3650.0,
+                "minimum": 7.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retention Days",
+            "description": "None = use the system default"
+          }
+        },
+        "type": "object",
+        "required": [
+          "retention_days"
+        ],
+        "title": "RepositorySettings"
+      },
+      "RetentionResult": {
+        "properties": {
+          "scans_deleted": {
+            "type": "integer",
+            "title": "Scans Deleted"
+          },
+          "findings_deleted": {
+            "type": "integer",
+            "title": "Findings Deleted"
+          }
+        },
+        "type": "object",
+        "required": [
+          "scans_deleted",
+          "findings_deleted"
+        ],
+        "title": "RetentionResult"
       },
       "RiskyRepo": {
         "properties": {
@@ -2584,6 +4044,42 @@
         ],
         "title": "ScannerRun"
       },
+      "ScannerSeen": {
+        "properties": {
+          "tool": {
+            "type": "string",
+            "title": "Tool"
+          },
+          "version": {
+            "type": "string",
+            "title": "Version"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          },
+          "last_seen": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Last Seen"
+          }
+        },
+        "type": "object",
+        "required": [
+          "tool",
+          "version",
+          "source",
+          "last_seen"
+        ],
+        "title": "ScannerSeen"
+      },
       "ScannerStatus": {
         "properties": {
           "tool": {
@@ -2652,6 +4148,129 @@
           "unknown"
         ],
         "title": "Severity"
+      },
+      "Snippet": {
+        "properties": {
+          "start": {
+            "type": "integer",
+            "title": "Start"
+          },
+          "lines": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Lines"
+          }
+        },
+        "type": "object",
+        "required": [
+          "start",
+          "lines"
+        ],
+        "title": "Snippet"
+      },
+      "SystemStatus": {
+        "properties": {
+          "api_version": {
+            "type": "string",
+            "title": "Api Version"
+          },
+          "database": {
+            "type": "string",
+            "const": "ok",
+            "title": "Database"
+          },
+          "github_app_configured": {
+            "type": "boolean",
+            "title": "Github App Configured"
+          },
+          "webhook_configured": {
+            "type": "boolean",
+            "title": "Webhook Configured"
+          },
+          "oauth_configured": {
+            "type": "boolean",
+            "title": "Oauth Configured"
+          },
+          "default_retention_days": {
+            "type": "integer",
+            "title": "Default Retention Days"
+          },
+          "scanners": {
+            "items": {
+              "$ref": "#/components/schemas/ScannerSeen"
+            },
+            "type": "array",
+            "title": "Scanners",
+            "description": "Versions reported by the most recent scans"
+          },
+          "webhook_deliveries_7d": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Webhook Deliveries 7D"
+          }
+        },
+        "type": "object",
+        "required": [
+          "api_version",
+          "database",
+          "github_app_configured",
+          "webhook_configured",
+          "oauth_configured",
+          "default_retention_days",
+          "scanners",
+          "webhook_deliveries_7d"
+        ],
+        "title": "SystemStatus"
+      },
+      "Totals": {
+        "properties": {
+          "repositories": {
+            "type": "integer",
+            "title": "Repositories"
+          },
+          "scans": {
+            "type": "integer",
+            "title": "Scans"
+          },
+          "scans_30d": {
+            "type": "integer",
+            "title": "Scans 30D"
+          },
+          "blocked_prs": {
+            "type": "integer",
+            "title": "Blocked Prs",
+            "description": "Pull requests whose latest scan is BLOCK"
+          },
+          "open_criticals": {
+            "type": "integer",
+            "title": "Open Criticals",
+            "description": "Open critical findings in each repository's latest scan"
+          },
+          "open_findings": {
+            "type": "integer",
+            "title": "Open Findings"
+          },
+          "pass_rate_30d": {
+            "type": "number",
+            "title": "Pass Rate 30D",
+            "description": "PASS decisions / all decisions, last 30 days"
+          }
+        },
+        "type": "object",
+        "required": [
+          "repositories",
+          "scans",
+          "scans_30d",
+          "blocked_prs",
+          "open_criticals",
+          "open_findings",
+          "pass_rate_30d"
+        ],
+        "title": "Totals"
       },
       "TrendPoint": {
         "properties": {
@@ -2783,6 +4402,15 @@
             ],
             "title": "Check Run",
             "description": "What happened to the CommitShield check run; failures never fail the upload"
+          },
+          "notifications": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Notifications",
+            "description": "pr_comment / slack: sent, skipped or failed",
+            "default": {}
           },
           "decision": {
             "$ref": "#/components/schemas/DecisionDoc"

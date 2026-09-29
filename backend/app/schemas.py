@@ -67,6 +67,7 @@ class UploadResult(BaseModel):
     finding_count: int
     check_run: Literal["published", "not_configured", "not_installed", "failed"] = Field(
         description="What happened to the CommitShield check run; failures never fail the upload")
+    notifications: dict[str, str] = Field(default={}, description="pr_comment / slack: sent, skipped or failed")
     decision: DecisionDoc
 
 
@@ -100,6 +101,8 @@ class RepositoryOut(BaseModel):
     full_name: str
     default_branch: str
     has_ci_token: bool
+    app_installed: bool = False
+    retention_days: int | None = Field(default=None, description="None = the system default")
     latest_scan_id: int | None = None
     latest_outcome: Outcome | None = None
     latest_risk_score: int | None = None
@@ -174,14 +177,124 @@ class FindingOut(ORM):
     status: str
 
 
+class Snippet(BaseModel):
+    start: int
+    lines: list[str]
+
+
 class FindingDetail(FindingOut):
     remediation: str | None
+    reference_url: str | None
+    snippet: Snippet | None = Field(description="Code around the finding, captured in CI, secrets masked")
     source_ids: list[str]
     first_seen: datetime
     last_seen: datetime
     repository_id: int
     repository: str
     commit_sha: str
+    exception: "ExceptionOut | None" = Field(default=None, description="Latest exception for this fingerprint")
+
+
+# --- exceptions & audit -------------------------------------------------------
+
+
+class ExceptionCreate(BaseModel):
+    reason: str = Field(min_length=10, max_length=1000)
+    expires_at: datetime = Field(description="Must be in the future and at most 90 days away")
+
+
+class ExceptionOut(BaseModel):
+    id: int
+    fingerprint: str
+    repository_id: int
+    summary: str
+    reason: str
+    severity: str
+    status: Literal["pending", "approved", "rejected", "revoked"]
+    state: Literal["pending", "awaiting_second_approval", "active", "expired", "rejected", "revoked"]
+    active: bool = Field(description="approved and not yet expired: the policy engine applies it")
+    required_approvals: int = Field(description="2 for high/critical findings")
+    approvals: int
+    requested_by: int
+    requested_by_name: str
+    approved_by: int | None
+    approved_by_name: str | None
+    second_approver_id: int | None
+    second_approver_name: str | None
+    expires_at: datetime
+    created_at: datetime
+    decided_at: datetime | None
+
+
+class AuditEventOut(BaseModel):
+    id: int
+    actor_id: int | None
+    actor_name: str | None = Field(description="None = system (CI, webhooks)")
+    event_type: str
+    object_type: str
+    object_id: str
+    metadata: dict[str, Any]
+    created_at: datetime
+
+
+# --- policy versions ----------------------------------------------------------
+
+
+class PolicyVersion(BaseModel):
+    version: int
+    name: str
+    policy_hash: str
+    policy_yaml: str
+    created_by_name: str | None
+    created_at: datetime | None
+
+
+class PolicyValidation(BaseModel):
+    valid: bool
+    policy_hash: str | None = None
+    errors: list[dict[str, Any]] = []
+
+
+class PolicySummary(BaseModel):
+    repository_id: int
+    name: str
+    version: int
+    is_default: bool
+    policy_hash: str
+    protected_branches: list[str]
+    fail_open: bool
+    exceptions_can_waive: list[str]
+    actions: dict[str, dict[str, str]]
+
+
+# --- settings & system --------------------------------------------------------
+
+
+class RepositorySettings(BaseModel):
+    retention_days: int | None = Field(ge=7, le=3650, description="None = use the system default")
+
+
+class RetentionResult(BaseModel):
+    scans_deleted: int
+    findings_deleted: int
+
+
+class ScannerSeen(BaseModel):
+    tool: str
+    version: str
+    source: str | None
+    last_seen: datetime
+
+
+class SystemStatus(BaseModel):
+    api_version: str
+    database: Literal["ok"]
+    github_app_configured: bool
+    webhook_configured: bool
+    oauth_configured: bool
+    default_retention_days: int
+    scanners: list[ScannerSeen] = Field(description="Versions reported by the most recent scans")
+    webhook_deliveries_7d: dict[str, int]
 
 
 # --- dashboard ----------------------------------------------------------------
@@ -200,9 +313,27 @@ class RiskyRepo(BaseModel):
     risk_score: int
 
 
+class Totals(BaseModel):
+    repositories: int
+    scans: int
+    scans_30d: int
+    blocked_prs: int = Field(description="Pull requests whose latest scan is BLOCK")
+    open_criticals: int = Field(description="Open critical findings in each repository's latest scan")
+    open_findings: int
+    pass_rate_30d: float = Field(description="PASS decisions / all decisions, last 30 days")
+
+
+class RecentScan(ScanOut):
+    repository: str
+
+
 class DashboardSummary(BaseModel):
-    totals: dict[str, int]
+    totals: Totals
+    recent_scans: list[RecentScan]
     severity_trend: list[TrendPoint] = Field(description="Findings per day by severity, last 30 days (UTC)")
     outcomes_30d: dict[str, int]
     outcome_ratio_30d: dict[str, float]
     top_risky_repos: list[RiskyRepo] = Field(description="Ranked by risk score of each repo's latest scan")
+
+
+FindingDetail.model_rebuild()
