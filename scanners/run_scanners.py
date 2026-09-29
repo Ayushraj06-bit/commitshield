@@ -170,7 +170,11 @@ def _command(name: str, spec: dict, target: Path, native: bool, version: bool = 
         if not GIT_RANGE.fullmatch(git_range) or ".." in git_range.replace("..", "", 1):
             raise ValueError(f"refusing suspicious git range {git_range!r}")
         # Every commit in the range, so a secret added and then deleted within a PR is still caught.
-        args = ["git", "{source}", "--log-opts", git_range, *args[2:]]
+        # Gitleaks' git mode also loads <source>/.gitleaksignore (no flag turns that off), which the PR controls.
+        # Pointing it at the .git directory reads the same history from a place no PR content can write to.
+        if not (target / ".git").is_dir():
+            raise ValueError(f"{target} has no .git directory; --git-range needs a regular clone")
+        args = ["git", "{source}/.git", "--log-opts", git_range, *args[2:]]
     packs = registry_packs() if name == "semgrep" and not version else {}
     outside = name == "gitleaks"  # see the gitleaks args comment
     if native:

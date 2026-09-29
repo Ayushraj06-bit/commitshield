@@ -2,7 +2,11 @@
 
 import importlib.util
 import json
+import shutil
+import subprocess
 from pathlib import Path
+
+import pytest
 
 from conftest import REPO, SAMPLES, TOOLS
 
@@ -77,9 +81,37 @@ def test_runner_captures_masked_context_around_findings(tmp_path):
     assert run_scanners.add_context("semgrep", semgrep, tmp_path)["results"][0]["extra"]["commitshield_context"] is None
 
 
-def test_gitleaks_scans_the_pr_commit_range_when_given():
+def test_gitleaks_scans_the_pr_commit_range_when_given(tmp_path):
     spec = run_scanners.SCANNERS["gitleaks"]
-    cmd, _ = run_scanners._command("gitleaks", spec, Path("/repo"), native=True, git_range="abc..def")
-    assert cmd[1:5] == ["git", str(Path("/repo")), "--log-opts", "abc..def"] and "--report-path" in cmd
-    cmd, _ = run_scanners._command("gitleaks", spec, Path("/repo"), native=True)
-    assert cmd[1:3] == ["dir", str(Path("/repo"))]
+    (tmp_path / ".git").mkdir()
+    cmd, _ = run_scanners._command("gitleaks", spec, tmp_path, native=True, git_range="abc..def")
+    # The .git dir, not the checkout: git mode would load a .gitleaksignore the PR adds to the checkout.
+    assert cmd[1:5] == ["git", f"{tmp_path}/.git", "--log-opts", "abc..def"] and "--report-path" in cmd
+    cmd, _ = run_scanners._command("gitleaks", spec, tmp_path, native=True)
+    assert cmd[1:3] == ["dir", str(tmp_path)]
+
+
+def test_gitleaks_git_range_needs_a_real_git_dir(tmp_path):
+    with pytest.raises(ValueError, match="no .git directory"):
+        run_scanners._command("gitleaks", run_scanners.SCANNERS["gitleaks"], tmp_path, native=True, git_range="a..b")
+
+
+@pytest.mark.skipif(shutil.which("gitleaks") is None, reason="needs the pinned gitleaks binary on PATH")
+def test_pr_cannot_hide_a_committed_secret_with_its_own_gitleaksignore(tmp_path):
+    def git(*args):
+        return subprocess.run(["git", "-C", str(tmp_path), "-c", "user.name=t", "-c", "user.email=t@example.com",
+                               *args], check=True, capture_output=True, text=True).stdout.strip()
+
+    git("init", "-q", "-b", "main")
+    (tmp_path / "README.md").write_text("demo\n")
+    git("add", "."), git("commit", "-q", "-m", "base")
+    base = git("rev-parse", "HEAD")
+    (tmp_path / "config.py").write_text('TOKEN = "ghp_' + "Q7mZ2rX9kL4vT8nB3cW6yH1pD5sF0jGaE2uR" + '"\n')  # fake
+    git("add", "."), git("commit", "-q", "-m", "add token")
+    leak_commit = git("rev-parse", "HEAD")
+    (tmp_path / ".gitleaksignore").write_text(f"{leak_commit}:config.py:github-pat:1\n")
+    git("add", "."), git("commit", "-q", "-m", "hide it")
+    status, output = run_scanners.run("gitleaks", run_scanners.SCANNERS["gitleaks"], tmp_path, native=True,
+                                      git_range=f"{base}..{git('rev-parse', 'HEAD')}")
+    assert status["status"] == "ok"
+    assert [(leak["File"], leak["Secret"]) for leak in json.loads(output)] == [("config.py", "ghp_****")]
