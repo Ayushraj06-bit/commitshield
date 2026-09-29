@@ -9,18 +9,33 @@ and posts **PASS / WARN / BLOCK** back to GitHub as a required Check Run.
 |---|---|
 | `backend/` | FastAPI API, SQLAlchemy models, Alembic migrations, pytest |
 | `frontend/` | React + Vite + TypeScript dashboard |
-| `scanners/` | Pinned scanner configs |
+| `scanners/` | Pinned scanner runner, CI upload script, Semgrep rules, sample outputs |
 | `policies/` | Versioned YAML policies |
 | `.github/workflows/` | CI workflows that run the scanners |
 | `demo-repo/` | Intentionally vulnerable demo code (fake credentials only) |
-| `docs/` | Architecture and setup docs |
+| `docs/` | Setup, architecture, API, security, evaluation, demo and report docs |
+| `scripts/` | End-to-end test, evaluation, API-doc generator, accessibility audit |
+
+## Documentation
+
+| Doc | For |
+|---|---|
+| [docs/setup.md](docs/setup.md) | Clone and run everything with Docker Compose |
+| [docs/architecture.md](docs/architecture.md) | System, PR sequence and ER diagrams (Mermaid); design decisions |
+| [docs/api.md](docs/api.md) | API reference generated from the OpenAPI spec |
+| [policies/README.md](policies/README.md) | How decisions are made: pipeline and rule precedence |
+| [docs/github-app-setup.md](docs/github-app-setup.md) · [docs/branch-protection.md](docs/branch-protection.md) | GitHub App checklist, requiring the check on `main` |
+| [docs/security.md](docs/security.md) · [docs/threat-model.md](docs/threat-model.md) | Security review, HTTPS notes, STRIDE, accepted risks |
+| [docs/evaluation.md](docs/evaluation.md) | End-to-end results, labelled-corpus scores, timings, limitations |
+| [docs/demo-script.md](docs/demo-script.md) | The 7-minute demo |
+| [docs/report-outline.md](docs/report-outline.md) · [docs/definition-of-done.md](docs/definition-of-done.md) | Final report outline; DoD check |
 
 ## Quick start
 
 Requires Docker Desktop.
 
 ```sh
-cp .env.example .env          # then set POSTGRES_PASSWORD
+cp .env.example .env          # then set POSTGRES_PASSWORD and JWT_SECRET (docs/setup.md)
 docker compose up --build
 ```
 
@@ -60,7 +75,10 @@ docker compose exec backend python -m app.cli ci-token owner/repo         # CI u
 ## Tests
 
 ```sh
-docker compose exec backend pytest
+docker compose exec backend pytest            # backend: unit, integration, security, reliability
+cd frontend && npm test                       # frontend: Vitest + React Testing Library
+python scripts/e2e.py                         # end-to-end BLOCK -> fix -> PASS with the real scanners
+python scripts/evaluate.py                    # regenerate docs/evaluation.md
 ```
 
 Tests create and migrate a separate `<POSTGRES_DB>_test` database, and roll back after each test.

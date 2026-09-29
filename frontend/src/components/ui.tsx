@@ -11,7 +11,7 @@ export const cx = (...parts: (string | false | null | undefined)[]) => parts.fil
 type ButtonVariant = "primary" | "secondary" | "ghost" | "danger" | "success";
 
 const BUTTON: Record<ButtonVariant, string> = {
-  primary: "bg-accent text-white hover:brightness-110 shadow-[0_8px_24px_-12px_rgb(99_102_241/0.8)]",
+  primary: "bg-indigo-600 text-white hover:bg-indigo-500 shadow-[0_8px_24px_-12px_rgb(99_102_241/0.8)]",
   secondary: "bg-surface text-ink border border-line hover:bg-raised",
   ghost: "text-muted hover:text-ink hover:bg-raised",
   danger: "bg-block/10 text-block-ink border border-block/30 hover:bg-block/20",
@@ -99,7 +99,7 @@ export function StatCard({ label, value, icon, tone = "default", hint, format }:
 
 const SEVERITY_STYLE: Record<Severity, string> = {
   critical: "bg-block/15 text-block-ink border-block/30",
-  high: "bg-orange-500/15 text-orange-700 dark:text-orange-300 border-orange-500/30",
+  high: "bg-orange-500/15 text-orange-800 dark:text-orange-300 border-orange-500/30",
   medium: "bg-warn/15 text-warn-ink border-warn/30",
   low: "bg-sky-500/15 text-sky-700 dark:text-sky-300 border-sky-500/30",
   info: "bg-slate-500/15 text-slate-700 dark:text-slate-300 border-slate-500/30",
@@ -255,7 +255,7 @@ export function CodeSnippet({ start, lines, highlight, label }:
             const hot = n === highlight;
             return (
               <span key={n} className={cx("flex", hot && "bg-block/10")}>
-                <span className="w-12 shrink-0 select-none pr-3 text-right text-muted/70" aria-hidden>{n}</span>
+                <span className="w-12 shrink-0 select-none pr-3 text-right text-muted" aria-hidden>{n}</span>
                 <span className={cx("whitespace-pre pr-4", hot && "text-ink")}>{line || " "}</span>
               </span>
             );
