@@ -207,3 +207,13 @@ def test_startup_refuses_the_example_jwt_secret():
     with pytest.raises(ValidationError, match="placeholder"):
         Settings(database_url="postgresql+psycopg://x@localhost/x", jwt_secret=placeholder)
     assert Settings(database_url="postgresql+psycopg://x@localhost/x", jwt_secret="k" * 48).jwt_secret
+
+
+def test_settings_errors_never_echo_the_secret_value():
+    from pydantic import ValidationError
+
+    from app.config import Settings
+
+    with pytest.raises(ValidationError) as exc:
+        Settings(database_url="postgresql+psycopg://x@localhost/x", jwt_secret="real-but-too-short-XYZ")
+    assert "real-but-too-short-XYZ" not in str(exc.value)
