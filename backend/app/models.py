@@ -7,6 +7,7 @@ from sqlalchemy import (
     DateTime,
     Enum,
     ForeignKey,
+    Index,
     String,
     Text,
     UniqueConstraint,
@@ -22,7 +23,7 @@ ROLES = ("admin", "maintainer", "reviewer", "developer")
 SEVERITIES = tuple(s.value for s in Severity)
 CONFIDENCES = ("high", "medium", "low")
 SOURCE_TOOLS = get_args(Tool)
-SCAN_STATUSES = ("pending", "running", "completed", "failed")
+SCAN_STATUSES = ("pending", "running", "completed", "failed", "superseded")
 SCAN_TYPES = ("pull_request", "push", "manual")
 FINDING_STATUSES = ("open", "excepted", "fixed")
 OUTCOMES = ("PASS", "WARN", "BLOCK")
@@ -65,8 +66,9 @@ class Repository(Base):
 
 class Scan(Base):
     __tablename__ = "scans"
-    # Idempotency key for CI uploads.
-    __table_args__ = (UniqueConstraint("repository_id", "commit_sha", "scan_type", name="uq_scans_idempotency"),)
+    # Idempotency key for CI uploads; a superseded scan (re-run after a scanner failure) no longer holds it.
+    __table_args__ = (Index("uq_scans_idempotency", "repository_id", "commit_sha", "scan_type", unique=True,
+                            postgresql_where=text("status <> 'superseded'")),)
     id: Mapped[int] = mapped_column(primary_key=True)
     repository_id: Mapped[int] = mapped_column(ForeignKey("repositories.id"), index=True)
     commit_sha: Mapped[str] = mapped_column(String(40), index=True)
@@ -102,6 +104,8 @@ class Finding(Base):
     fixed_version: Mapped[str | None] = mapped_column(String(100))
     message_redacted: Mapped[str] = mapped_column(Text)
     remediation: Mapped[str | None] = mapped_column(Text)
+    snippet: Mapped[dict[str, Any] | None] = mapped_column(JSONB)  # {"start": n, "lines": [...]}, redacted
+    reference_url: Mapped[str | None] = mapped_column(String(500))
     source_ids: Mapped[list[str]] = json_col("'[]'::jsonb")  # every raw scanner id merged into this finding
     status: Mapped[str] = mapped_column(enum("finding_status", FINDING_STATUSES), server_default="open")
     first_seen: Mapped[datetime] = mapped_column(server_default=func.now())
@@ -142,6 +146,11 @@ class PolicyException(Base):
     __table_args__ = (
         CheckConstraint("status <> 'approved' OR approved_by IS NOT NULL", name="approved_needs_approver"),
         CheckConstraint("approved_by IS NULL OR approved_by <> requested_by", name="no_self_approval"),
+        CheckConstraint("required_approvals IN (1, 2)", name="approvals_range"),
+        CheckConstraint("second_approver_id IS NULL OR (second_approver_id <> requested_by "
+                        "AND second_approver_id <> approved_by)", name="second_approver_distinct"),
+        CheckConstraint("status <> 'approved' OR required_approvals = 1 OR second_approver_id IS NOT NULL",
+                        name="approved_has_enough_approvers"),
     )
     id: Mapped[int] = mapped_column(primary_key=True)
     fingerprint: Mapped[str] = mapped_column(String(64), index=True)
@@ -151,6 +160,12 @@ class PolicyException(Base):
     approved_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
     expires_at: Mapped[datetime]
     status: Mapped[str] = mapped_column(enum("exception_status", EXCEPTION_STATUSES), server_default="pending")
+    summary: Mapped[str] = mapped_column(String(500), server_default="")  # rule + location at request time
+    severity: Mapped[str] = mapped_column(String(20), server_default="unknown")  # of the finding, at request time
+    required_approvals: Mapped[int] = mapped_column(server_default="1")  # 2 for high/critical
+    second_approver_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+    decided_at: Mapped[datetime | None]
 
 
 class WebhookDelivery(Base):

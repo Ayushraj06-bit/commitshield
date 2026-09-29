@@ -65,3 +65,21 @@ def test_runner_makes_osv_paths_repo_relative():
     report = {"results": [{"source": {"path": "/home/runner/work/demo/demo/app/requirements.txt"}}]}
     run_scanners.relativize_osv(report, "/home/runner/work/demo/demo")
     assert report["results"][0]["source"]["path"] == "app/requirements.txt"
+
+
+def test_runner_captures_masked_context_around_findings(tmp_path):
+    secret = "ghp_" + "Z9y8X7w6" * 5  # fake
+    (tmp_path / "config.py").write_text(f"import os\n# token\nTOKEN = '{secret}'\nDEBUG = False\nx = 1\ny = 2\n")
+    [leak] = run_scanners.add_context("gitleaks", [{"File": "config.py", "StartLine": 3, "Secret": secret}], tmp_path)
+    assert leak["CommitShieldContext"] == {"start": 1, "lines": ["import os", "# token", "TOKEN = 'ghp_****'",
+                                                                  "DEBUG = False", "x = 1"]}
+    semgrep = {"results": [{"path": "missing.py", "start": {"line": 1}, "end": {"line": 1}, "extra": {}}]}
+    assert run_scanners.add_context("semgrep", semgrep, tmp_path)["results"][0]["extra"]["commitshield_context"] is None
+
+
+def test_gitleaks_scans_the_pr_commit_range_when_given():
+    spec = run_scanners.SCANNERS["gitleaks"]
+    cmd, _ = run_scanners._command("gitleaks", spec, Path("/repo"), native=True, git_range="abc..def")
+    assert cmd[1:5] == ["git", ".", "--log-opts", "abc..def"] and "--report-path" in cmd
+    cmd, _ = run_scanners._command("gitleaks", spec, Path("/repo"), native=True)
+    assert cmd[1:3] == ["dir", "."]

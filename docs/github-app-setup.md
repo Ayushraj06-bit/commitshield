@@ -39,15 +39,17 @@ Repository permissions:
 | Permission | Access | Why |
 |---|---|---|
 | **Checks** | Read and write | Create and complete the CommitShield check run |
-| **Pull requests** | Read-only | Receive `pull_request` events, to queue the check when a PR opens |
+| **Pull requests** | Read and write | Receive `pull_request` events (to queue the check when a PR opens) and post/update the BLOCK comment |
 | **Metadata** | Read-only | Mandatory for every App (GitHub selects it automatically) |
 
 - [ ] Every other repository permission: **No access**
 - [ ] Organization permissions: all **No access**
 - [ ] Account permissions: all **No access**
 
-Code is never read by the App. Scanning happens in GitHub Actions; the App only writes check runs.
-Installation tokens are further narrowed per request to one repository and `checks: write`.
+Code is never read by the App: scanning happens in GitHub Actions, and the App only writes check runs and
+one PR comment. Installation tokens are narrowed per call to one repository and only the permissions that call
+needs (`checks: write`, plus `pull_requests: write` for the comment). Set `PR_COMMENTS=false` in `.env`, and
+keep Pull requests at Read-only, if you don't want comments.
 
 ## 4. Events and installation scope
 
@@ -63,6 +65,12 @@ Installation tokens are further narrowed per request to one repository and `chec
 - [ ] `.env`: `GITHUB_APP_PRIVATE_KEY_PATH=/app/github-app.pem`
 - [ ] `docker compose up -d` so the backend picks up the new settings
 - [ ] Check the webhook: App page → **Advanced** → **Recent Deliveries**. The `ping` delivery should show a green tick after you **Redeliver** it.
+
+## 5b. Optional: Slack
+
+- [ ] Slack → create an app → **Incoming Webhooks** → add one to a channel and copy the `https://hooks.slack.com/...` URL
+- [ ] `.env`: `SLACK_NOTIFICATIONS=true` and `SLACK_WEBHOOK_URL=https://hooks.slack.com/...`
+  CommitShield sends only the repository, PR, decision, rule names, counts and a dashboard link; never finding text.
 
 ## 6. Demo repository
 
@@ -81,6 +89,7 @@ Installation tokens are further narrowed per request to one repository and `chec
   - **Secrets** → `COMMITSHIELD_TOKEN` = the `cst_...` token
   - **Variables** → `COMMITSHIELD_API_URL` = `API_URL` (no trailing slash)
 - [ ] Demo repo → **Settings** → **Actions** → **General** → Workflow permissions: **Read repository contents** (the workflow asks for nothing more)
+- [ ] Edit `.github/CODEOWNERS` in the demo repo, replacing `@your-github-handle` with yours, and enable "Require review from Code Owners" in the ruleset
 
 ## 7. Run the demo
 
@@ -90,9 +99,12 @@ Installation tokens are further narrowed per request to one repository and `chec
 - [ ] Fix the issues and push:
   ```sh
   python demo-repo/build_demo_repo.py --fix ../commitshield-demo
-  cd ../commitshield-demo && git push
+  cd ../commitshield-demo && git push --force-with-lease
   ```
-  The new commit gets a queued check, then **green (success)**, and the PR becomes mergeable.
+  `--fix` rewrites the branch as one clean commit. Gitleaks scans every commit in the PR, so simply deleting
+  the token in a new commit would (correctly) stay blocked, because the secret would still be in history.
+  The new head gets a queued check, then **green (success)**, the BLOCK comment is edited to "resolved", and
+  the PR becomes mergeable.
 
 ## Troubleshooting
 

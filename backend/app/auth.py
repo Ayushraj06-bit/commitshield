@@ -67,6 +67,7 @@ def require_role(minimum: str):
 
 
 CurrentUser = Annotated[User, Depends(current_user)]
+Reviewer = Annotated[User, Depends(require_role("reviewer"))]
 Maintainer = Annotated[User, Depends(require_role("maintainer"))]
 Admin = Annotated[User, Depends(require_role("admin"))]
 

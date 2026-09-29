@@ -12,10 +12,22 @@ from app.audit import audit
 from app.auth import Admin, CurrentUser, Maintainer, new_ci_token
 from app.db import DB
 from app.ingest import current_policy
-from app.models import Decision, Policy, Repository, Scan
-from app.policy import MAX_POLICY_BYTES, PolicyDocument, parse_yaml, templates
+from app.models import Decision, Policy, Repository, Scan, User
+from app.policy import DEFAULT_TEMPLATE, MAX_POLICY_BYTES, PolicyDocument, parse_yaml, templates
 from app.queries import PageParams, get_or_404, latest_scans, paginate, scan_fields
-from app.schemas import CITokenOut, Page, PolicyOut, PolicyTemplate, RepositoryCreate, RepositoryOut, ScanOut
+from app.schemas import (
+    CITokenOut,
+    Page,
+    PolicyOut,
+    PolicySummary,
+    PolicyTemplate,
+    PolicyValidation,
+    PolicyVersion,
+    RepositoryCreate,
+    RepositoryOut,
+    RepositorySettings,
+    ScanOut,
+)
 
 YAML_TYPES = {"application/yaml", "application/x-yaml", "text/yaml"}
 
@@ -24,7 +36,9 @@ router = APIRouter(prefix="/api/repositories", tags=["repositories"])
 
 def _repository_out(repo: Repository, **latest) -> RepositoryOut:
     return RepositoryOut(id=repo.id, github_repo_id=repo.github_repo_id, full_name=repo.full_name,
-                         default_branch=repo.default_branch, has_ci_token=repo.ci_token_hash is not None, **latest)
+                         default_branch=repo.default_branch, has_ci_token=repo.ci_token_hash is not None,
+                         app_installed=repo.installation_id is not None,
+                         retention_days=(repo.settings_json or {}).get("retention_days"), **latest)
 
 
 @router.get("", response_model=Page[RepositoryOut])
@@ -80,19 +94,36 @@ def _policy_out(repository_id: int, policy: PolicyDocument, row: Policy | None) 
                      created_by=row.created_by if row else None, created_at=row.created_at if row else None)
 
 
-async def policy_body(request: Request) -> PolicyDocument:
-    """PUT body as YAML (Content-Type: application/yaml) or JSON. Validated against PolicyDocument."""
+def parse_policy(raw: bytes, is_yaml: bool) -> tuple[PolicyDocument | None, list[dict]]:
+    """(policy, []) or (None, errors). Errors carry locations and messages only, never the input."""
+    try:
+        return PolicyDocument.model_validate(parse_yaml(raw) if is_yaml else json.loads(raw)), []
+    except ValidationError as exc:
+        return None, [{"loc": ("body", *e["loc"]), "msg": e["msg"], "type": e["type"]}
+                      for e in exc.errors(include_input=False)]
+    except yaml.MarkedYAMLError as exc:
+        mark = exc.problem_mark
+        where = f" at line {mark.line + 1}, column {mark.column + 1}" if mark else ""
+        return None, [{"loc": ("body",), "type": "parse_error", "msg": f"Invalid YAML{where}: {exc.problem}"}]
+    except (yaml.YAMLError, ValueError) as exc:
+        detail = str(exc) if isinstance(exc, yaml.YAMLError) and "aliases" in str(exc) else ""
+        return None, [{"loc": ("body",), "type": "parse_error",
+                       "msg": detail or f"Body is not valid {'YAML' if is_yaml else 'JSON'}"}]
+
+
+async def policy_source(request: Request) -> tuple[bytes, bool]:
     raw = await request.body()
     if len(raw) > MAX_POLICY_BYTES:
         raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, f"Policy exceeds {MAX_POLICY_BYTES} bytes")
-    is_yaml = request.headers.get("content-type", "").split(";")[0].strip() in YAML_TYPES
-    try:
-        return PolicyDocument.model_validate(parse_yaml(raw) if is_yaml else json.loads(raw))
-    except ValidationError as exc:
-        raise RequestValidationError([{**e, "loc": ("body", *e["loc"])} for e in exc.errors(include_input=False)]) from None
-    except (yaml.YAMLError, ValueError):
-        raise RequestValidationError([{"loc": ("body",), "type": "parse_error",
-                                       "msg": f"Body is not valid {'YAML' if is_yaml else 'JSON'}"}]) from None
+    return raw, request.headers.get("content-type", "").split(";")[0].strip() in YAML_TYPES
+
+
+async def policy_body(source: Annotated[tuple[bytes, bool], Depends(policy_source)]) -> PolicyDocument:
+    """PUT body as YAML (Content-Type: application/yaml) or JSON. Validated against PolicyDocument."""
+    policy, errors = parse_policy(*source)
+    if errors:
+        raise RequestValidationError(errors)
+    return policy
 
 
 @router.get("/{repository_id}/policy", response_model=PolicyOut)
@@ -131,7 +162,56 @@ def put_policy(repository_id: int, user: Maintainer, db: DB,  # auth before body
     return _policy_out(repository_id, policy, row)
 
 
+@router.get("/{repository_id}/policy/versions", response_model=list[PolicyVersion])
+def policy_versions(repository_id: int, db: DB, user: Maintainer):
+    """Every saved version, newest first, ending with version 0 (the strict template the repo started on)."""
+    get_or_404(db, Repository, repository_id)
+    rows = db.execute(select(Policy, User.name).outerjoin(User, User.id == Policy.created_by)
+                      .where(Policy.repository_id == repository_id).order_by(Policy.version.desc())).all()
+    versions = [PolicyVersion(version=p.version, name=p.policy_json.get("name", "?"), policy_hash=p.policy_hash,
+                              policy_yaml=PolicyDocument.model_validate(p.policy_json).to_yaml(),
+                              created_by_name=name, created_at=p.created_at) for p, name in rows]
+    default = templates()[DEFAULT_TEMPLATE]
+    return [*versions, PolicyVersion(version=0, name=default.name, policy_hash=default.sha256(),
+                                     policy_yaml=default.to_yaml(), created_by_name=None, created_at=None)]
+
+
+@router.get("/{repository_id}/policy/summary", response_model=PolicySummary)
+def policy_summary(repository_id: int, db: DB, user: CurrentUser):
+    """What the current policy does, readable by every signed-in user (editing stays maintainer+)."""
+    get_or_404(db, Repository, repository_id)
+    policy, row = current_policy(db, repository_id)
+    return PolicySummary(repository_id=repository_id, name=policy.name, version=row.version if row else 0,
+                         is_default=row is None, policy_hash=policy.sha256(),
+                         protected_branches=policy.protected_branches, fail_open=policy.fail_open,
+                         exceptions_can_waive=policy.exceptions_can_waive,
+                         actions=policy.actions.model_dump(mode="json"))
+
+
+@router.patch("/{repository_id}/settings", response_model=RepositoryOut)
+def update_settings(repository_id: int, body: RepositorySettings, db: DB, admin: Admin):
+    repo = get_or_404(db, Repository, repository_id)
+    previous = (repo.settings_json or {}).get("retention_days")
+    settings_json = {k: v for k, v in (repo.settings_json or {}).items() if k != "retention_days"}
+    if body.retention_days is not None:
+        settings_json["retention_days"] = body.retention_days
+    repo.settings_json = settings_json  # reassign so SQLAlchemy sees the JSONB change
+    audit(db, admin.id, "repository.settings_changed", "repository", repo.id,
+          retention_days=body.retention_days, previous=previous)
+    db.commit()
+    return _repository_out(repo)
+
+
 templates_router = APIRouter(prefix="/api/policies", tags=["repositories"])
+
+
+@templates_router.post("/validate", response_model=PolicyValidation, openapi_extra={"requestBody": {
+    "required": True, "content": {"application/yaml": {"schema": {"type": "string"}},
+                                  "application/json": {"schema": {"type": "object"}}}}})
+def validate_policy(user: Maintainer, source: Annotated[tuple[bytes, bool], Depends(policy_source)]):
+    """Dry run for the policy editor: validates without saving and returns the hash it would get."""
+    policy, errors = parse_policy(*source)
+    return PolicyValidation(valid=policy is not None, policy_hash=policy.sha256() if policy else None, errors=errors)
 
 
 @templates_router.get("/templates", response_model=list[PolicyTemplate])

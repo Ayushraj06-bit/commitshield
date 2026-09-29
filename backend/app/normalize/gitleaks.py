@@ -2,10 +2,11 @@
 
 from pydantic import BaseModel, Field, TypeAdapter
 
-from app.normalize.schema import NormalizedFinding, Severity, clean_path, fingerprint
+from app.normalize.schema import NormalizedFinding, Severity, clean_path, fingerprint, snippet_from
 from app.redact import mask
 
 TOOL = "gitleaks"
+RULES_URL = "https://github.com/gitleaks/gitleaks/blob/master/config/gitleaks.toml"
 
 REMEDIATION = (
     "Revoke and rotate this credential now (it is already exposed), remove it from the code "
@@ -20,9 +21,17 @@ class _Leak(BaseModel):
     StartLine: int = Field(ge=1)
     Secret: str
     Fingerprint: str
+    CommitShieldContext: dict | None = None  # added (already masked) by run_scanners.py on the runner
 
 
 _Report = TypeAdapter(list[_Leak])
+
+
+def _mask_context(context: dict | None, secret: str) -> dict | None:
+    """Mask the exact secret in snippet lines too; generic redaction only knows common token formats."""
+    if not context or not secret or not isinstance(context.get("lines"), list):
+        return context
+    return {**context, "lines": [str(line).replace(secret, mask(secret)) for line in context["lines"]]}
 
 
 def parse(data: bytes, repo: str) -> list[NormalizedFinding]:
@@ -43,6 +52,8 @@ def parse(data: bytes, repo: str) -> list[NormalizedFinding]:
                 line_start=leak.StartLine,
                 message_redacted=f"{(leak.Description or leak.RuleID).rstrip('.')}. Secret: {mask(leak.Secret)}",
                 remediation=REMEDIATION,
+                reference_url=RULES_URL,
+                snippet=snippet_from(_mask_context(leak.CommitShieldContext, leak.Secret)),
                 source_ids=[leak.Fingerprint],
             )
         )

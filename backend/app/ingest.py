@@ -57,11 +57,15 @@ def _scanner_results(payload: UploadPayload, repo: str) -> tuple[list[engine.Sca
     return statuses, findings
 
 
+def _incomplete(decision: Decision | None) -> bool:
+    return decision is None or any(s.get("status") != "ok" for s in decision.scanner_statuses)
+
+
 def _replay(db: Session, scan: Scan, digest: str) -> tuple[Scan, Decision, int, bool]:
     if scan.payload_sha256 != digest:
         raise HTTPException(
             status.HTTP_409_CONFLICT,
-            f"Scan {scan.id} already holds different results for this commit and scan type. "
+            f"Scan {scan.id} already holds complete, different results for this commit and scan type. "
             "Push a new commit to scan again.",
         )
     decision = db.scalar(select(Decision).where(Decision.scan_id == scan.id))
@@ -74,9 +78,17 @@ def ingest(db: Session, repo: Repository, payload: UploadPayload) -> tuple[Scan,
     if payload.repository != repo.full_name:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "CI token belongs to a different repository")
     digest = hashlib.sha256(payload.model_dump_json().encode()).hexdigest()
-    key = (Scan.repository_id == repo.id, Scan.commit_sha == payload.commit_sha, Scan.scan_type == payload.scan_type)
+    key = (Scan.repository_id == repo.id, Scan.commit_sha == payload.commit_sha,
+           Scan.scan_type == payload.scan_type, Scan.status != "superseded")
     if existing := db.scalar(select(Scan).where(*key)):
-        return _replay(db, existing, digest)
+        previous = db.scalar(select(Decision).where(Decision.scan_id == existing.id))
+        if existing.payload_sha256 == digest or not _incomplete(previous):
+            return _replay(db, existing, digest)
+        # A CI re-run after a scanner failure: keep the old scan for the record, judge the new results.
+        existing.status = "superseded"
+        audit(db, None, "scan.superseded", "scan", existing.id, repository=repo.full_name,
+              commit_sha=payload.commit_sha, reason="previous results were incomplete")
+        db.flush()
 
     statuses, normalized = _scanner_results(payload, repo.full_name)
     now = datetime.now(UTC)
@@ -106,6 +118,7 @@ def ingest(db: Session, repo: Repository, payload: UploadPayload) -> tuple[Scan,
             file_path=f.file_path, line_start=f.line_start, ecosystem=f.ecosystem, package=f.package,
             package_version=f.package_version, advisory_id=f.advisory_id, fixed_version=f.fixed_version,
             message_redacted=f.message_redacted, remediation=f.remediation, source_ids=f.source_ids,
+            reference_url=f.reference_url, snippet=f.snippet.model_dump() if f.snippet else None,
             first_seen=first_seen.get(f.fingerprint, now), last_seen=now,
         )
         for f in normalized

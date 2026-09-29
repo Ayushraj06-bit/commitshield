@@ -2,11 +2,13 @@
 
     python run_scanners.py <target-dir> <out-dir> [tool ...]            # Docker images (local dev)
     python run_scanners.py --native <target-dir> <out-dir> [tool ...]   # installed binaries (CI)
+    python run_scanners.py --git-range BASE..HEAD ...                   # Gitleaks scans those commits
     python run_scanners.py --install <tool> <bin-dir>                   # download + verify a pinned binary
 
 Writes <out>/<tool>.json and <out>/manifest.json (versions, sources, exit codes, ok/failed).
-Scanners only read files; the repository's code is never executed. Gitleaks secrets are masked
-(first 4 chars + ****) before anything is written. Exits 1 if any scanner failed, so callers fail closed.
+Scanners only read files; the repository's code is never executed. A few lines of context are
+attached to Semgrep/Gitleaks findings, and Gitleaks secrets are masked (first 4 chars + ****)
+everywhere before anything is written. Exits 1 if any scanner failed, so callers fail closed.
 """
 
 import argparse
@@ -24,6 +26,7 @@ from pathlib import Path
 
 RULES = Path(__file__).resolve().parent / "semgrep"
 DOCKER_ROOT = "/src"
+CONTEXT_LINES = 2
 
 # Every scanner is pinned: Docker by digest, native by exact version + release SHA-256. Bump together.
 SCANNERS = {
@@ -80,6 +83,32 @@ def mask_gitleaks(leaks: list) -> list:
     return leaks
 
 
+def _context(root: Path, path: str, start: int, end: int, secret: str = "") -> dict | None:
+    """A few lines around a finding, read on the runner so the API never needs repository access."""
+    try:
+        text = (root / path).read_text(encoding="utf-8", errors="replace").splitlines()
+    except (OSError, ValueError):
+        return None
+    first = max(1, start - CONTEXT_LINES)
+    lines = text[first - 1: min(len(text), end + CONTEXT_LINES)][:12]
+    if secret:
+        lines = [line.replace(secret, mask(secret)) for line in lines]
+    return {"start": first, "lines": [line[:300] for line in lines]}
+
+
+def add_context(name: str, data, root: Path):
+    """Attach snippets to Semgrep results and Gitleaks leaks (before Gitleaks masking, so the secret is known)."""
+    if name == "semgrep":
+        for r in data.get("results") or []:
+            ctx = _context(root, r["path"], r["start"]["line"], r.get("end", r["start"])["line"])
+            r.setdefault("extra", {})["commitshield_context"] = ctx
+    elif name == "gitleaks":
+        for leak in data:
+            leak["CommitShieldContext"] = _context(root, leak["File"], leak["StartLine"],
+                                                   leak.get("EndLine") or leak["StartLine"], leak.get("Secret") or "")
+    return data
+
+
 def relativize_osv(report: dict, root: str) -> dict:
     """OSV reports absolute lockfile paths; make them repo-relative so they don't leak runner paths."""
     for result in report.get("results") or []:
@@ -89,17 +118,23 @@ def relativize_osv(report: dict, root: str) -> dict:
     return report
 
 
-def _command(name: str, spec: dict, target: Path, native: bool, version: bool = False) -> tuple[list[str], Path | None]:
+def _command(name: str, spec: dict, target: Path, native: bool, version: bool = False,
+             git_range: str | None = None) -> tuple[list[str], Path | None]:
     args = spec["version_args"] if version else spec["args"]
+    if git_range and name == "gitleaks" and not version:
+        # Every commit in the range, so a secret added and then deleted within a PR is still caught.
+        args = ["git", ".", "--log-opts", git_range, *args[2:]]
     if native:
         rules = str(RULES)
         return [shutil.which(name) or name, *(a.replace("{rules}", rules) for a in args)], target
     docker = ["docker", "run", "--rm", "--pull", "missing", "-v", f"{target}:{DOCKER_ROOT}:ro",
+              # git refuses repos owned by another uid ("dubious ownership") without this.
+              "-e", "GIT_CONFIG_COUNT=1", "-e", "GIT_CONFIG_KEY_0=safe.directory", "-e", "GIT_CONFIG_VALUE_0=*",
               "-v", f"{RULES}:/rules:ro", "-w", DOCKER_ROOT, spec["image"], *spec["docker_cmd"]]
     return [*docker, *(a.replace("{rules}", "/rules") for a in args)], None
 
 
-def run(name: str, spec: dict, target: Path, native: bool) -> tuple[dict, bytes | None]:
+def run(name: str, spec: dict, target: Path, native: bool, git_range: str | None = None) -> tuple[dict, bytes | None]:
     if not native:
         source = spec["image"]
     elif "release" in spec:
@@ -117,7 +152,7 @@ def run(name: str, spec: dict, target: Path, native: bool) -> tuple[dict, bytes 
             sys.stderr.write(f"{name}: expected version {spec['version']}, found {reported.strip()[:80]!r}\n")
             return status | {"exit_code": -1, "status": "failed"}, None
 
-    cmd, cwd = _command(name, spec, target, native)
+    cmd, cwd = _command(name, spec, target, native, git_range=git_range)
     try:
         proc = subprocess.run(cmd, cwd=cwd, capture_output=True, timeout=900)
         code, output, stderr = proc.returncode, proc.stdout, proc.stderr
@@ -128,13 +163,13 @@ def run(name: str, spec: dict, target: Path, native: bool) -> tuple[dict, bytes 
     ok = code in spec["ok_exit_codes"]
     if ok:
         try:
-            data = json.loads(output)
+            data = add_context(name, json.loads(output), target)
             if name == "gitleaks":
                 data = mask_gitleaks(data)
             if name == "osv-scanner":
                 data = relativize_osv(data, DOCKER_ROOT if not native else str(target))
             output = json.dumps(data, indent=1).encode()
-        except (ValueError, AttributeError, TypeError):
+        except (ValueError, AttributeError, TypeError, KeyError):
             ok = False
     if not ok:
         sys.stderr.write(f"{name} failed (exit {code}):\n{stderr.decode(errors='replace')[-2000:]}\n")
@@ -163,6 +198,8 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--native", action="store_true", help="run installed binaries instead of Docker images")
     parser.add_argument("--install", metavar="TOOL", choices=[n for n, s in SCANNERS.items() if "release" in s])
+    parser.add_argument("--git-range", metavar="BASE..HEAD",
+                        help="Gitleaks scans these commits (needs full history) instead of the working tree")
     parser.add_argument("paths", nargs="+", help="<target> <out> [tool ...], or <bin-dir> with --install")
     args = parser.parse_args()
     if args.install:
@@ -178,7 +215,7 @@ def main() -> int:
     out.mkdir(parents=True, exist_ok=True)
     manifest = {"scanners": {}}
     for name in tools:
-        manifest["scanners"][name], output = run(name, SCANNERS[name], target, args.native)
+        manifest["scanners"][name], output = run(name, SCANNERS[name], target, args.native, args.git_range)
         if output is not None:
             (out / f"{name}.json").write_bytes(output)
         print(f"{name}: {manifest['scanners'][name]['status']}")

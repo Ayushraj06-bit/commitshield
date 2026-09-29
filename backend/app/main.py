@@ -12,14 +12,14 @@ from sqlalchemy.orm import Session
 from app.config import settings
 from app.db import get_db
 from app.logging_setup import setup_logging
-from app.routes import auth, dashboard, repositories, scans, users, webhooks
+from app.routes import auth, dashboard, exceptions, repositories, scans, system, users, webhooks
 
 setup_logging(settings.log_level)
 log = logging.getLogger("commitshield")
 
 app = FastAPI(
     title="CommitShield API",
-    version="0.5.0",
+    version="0.8.0",
     description=(
         "Risk-aware secure code integration. CI uploads raw Semgrep, Gitleaks and OSV-Scanner output; "
         "the API normalizes it, applies the repository policy and returns PASS / WARN / BLOCK with reasons.\n\n"
@@ -73,7 +73,7 @@ async def validation_error(request: Request, exc: RequestValidationError):
     return JSONResponse({"detail": errors}, status.HTTP_422_UNPROCESSABLE_CONTENT)
 
 
-for module in (auth, repositories, scans, dashboard, users, webhooks):
+for module in (auth, repositories, scans, exceptions, dashboard, system, users, webhooks):
     app.include_router(module.router)
 app.include_router(repositories.templates_router)
 

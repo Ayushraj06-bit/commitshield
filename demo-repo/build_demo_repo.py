@@ -1,13 +1,14 @@
 """Build the standalone demo git repository that CommitShield scans.
 
     python demo-repo/build_demo_repo.py <new-repo-dir>        # create main + vulnerable-demo
-    python demo-repo/build_demo_repo.py --fix <repo-dir>      # commit the fixes on vulnerable-demo
+    python demo-repo/build_demo_repo.py --fix <repo-dir>      # rewrite vulnerable-demo without the issues
 
 Branches:
   main            = demo-repo/app (clean baseline) + CommitShield CI (.github/, .commitshield/)
   vulnerable-demo = main + demo-repo/vulnerable-demo overlay
                     (FAKE token, vulnerable PyYAML/lodash, SQL concat, shell=True, eval)
---fix adds one commit to vulnerable-demo with demo-repo/fixed, which removes every issue.
+--fix rewrites vulnerable-demo as one clean commit (demo-repo/fixed), removing every issue including
+the token from branch history. Push it with `git push --force-with-lease`.
 
 Push the repo to GitHub and open a PR from vulnerable-demo into main.
 """
@@ -53,9 +54,12 @@ def build(target: Path) -> None:
 
 
 def fix(repo: Path) -> None:
+    """Rewrite vulnerable-demo as ONE clean commit on top of main. Deleting the token in a new commit is not
+    enough: Gitleaks scans every commit in the PR, and a pushed secret stays readable in history."""
     git("checkout", "-q", "vulnerable-demo", cwd=repo)
-    commit_overlay(repo, HERE / "fixed", "Fix SQL injection, shell=True, eval, hardcoded token and vulnerable deps")
-    print("committed the fixes on vulnerable-demo; now run: git push")
+    git("reset", "-q", "--soft", "main", cwd=repo)
+    commit_overlay(repo, HERE / "fixed", "Add ping and calc endpoints safely; token from environment; patched deps")
+    print("vulnerable-demo rewritten without the secret; now run: git push --force-with-lease")
 
 
 if __name__ == "__main__":
