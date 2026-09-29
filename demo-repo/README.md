@@ -2,7 +2,7 @@
 
 A tiny Python + JavaScript app that CommitShield scans in demos. **Fake credentials only.**
 
-- `app/`: clean baseline, including the CI workflow (`.github/workflows/commitshield.yml`) and `.semgrepignore`
+- `app/`: clean baseline, including the CI workflow (`.github/workflows/commitshield.yml`) and `CODEOWNERS`
 - `vulnerable-demo/`: the files that change on the `vulnerable-demo` branch
   - `config.py`: FAKE hardcoded GitHub token (Gitleaks)
   - `requirements.txt` / `package-lock.json`: PyYAML 5.3.1 and lodash 4.17.15 (OSV-Scanner)

@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "CommitShield API",
-    "description": "Risk-aware secure code integration. CI uploads raw Semgrep, Gitleaks and OSV-Scanner output; the API normalizes it, applies the repository policy and returns PASS / WARN / BLOCK with reasons.\n\nAuth: dashboard users sign in with GitHub (session cookie, or `Authorization: Bearer <session JWT>`). CI uploads use a per-repository `Bearer cst_...` token.",
+    "description": "Risk-aware secure code integration. CI uploads raw Semgrep, Gitleaks and OSV-Scanner output; the API normalizes it, applies the repository policy and returns PASS / WARN / BLOCK with reasons.\n\nAuth: dashboard users sign in with GitHub (session cookie, or `Authorization: Bearer <session JWT>`). CI uploads authenticate with a GitHub OIDC token from the repository's CommitShield workflow on its default branch (or, for local tools, a per-repository `Bearer cst_...` token).",
     "version": "0.8.0"
   },
   "paths": {
@@ -716,7 +716,7 @@
           "scans"
         ],
         "summary": "Upload Results",
-        "description": "CI upload (auth: `Bearer cst_...` per-repository token). Idempotent on repository + commit_sha + scan_type.\n\nRaw scanner JSON is normalized, deduplicated and redacted here, then judged by the repository's\ncurrent policy. Missing, failed or malformed scanner output fails closed on protected branches.\nThe decision is then published as the \"CommitShield\" check run on the commit (GitHub App).",
+        "description": "CI upload. Auth: a GitHub Actions OIDC token from the repository's CommitShield workflow on its default\nbranch (preferred), or a per-repository CI token `Bearer cst_...`. Idempotent on repository + commit_sha + scan_type.\n\nRaw scanner JSON is normalized, deduplicated and redacted here, then judged by the repository's\ncurrent policy. Missing, failed or malformed scanner output fails closed on protected branches.\nThe decision is then published as the \"CommitShield\" check run on the commit (GitHub App).",
         "operationId": "upload_results_api_scans_results_post",
         "requestBody": {
           "content": {
@@ -750,10 +750,10 @@
             }
           },
           "401": {
-            "description": "Missing or unknown CI token"
+            "description": "Missing or invalid CI credentials (OIDC token or CI token)"
           },
           "403": {
-            "description": "CI token belongs to a different repository"
+            "description": "Credentials belong to a different repository, or the OIDC token is not from the repository's CommitShield workflow on its default branch"
           },
           "409": {
             "description": "Different results already recorded for this commit and scan type"
@@ -2127,7 +2127,7 @@
           "token": {
             "type": "string",
             "title": "Token",
-            "description": "Shown once. Store it as the COMMITSHIELD_TOKEN repo secret."
+            "description": "Shown once. For local uploads (COMMITSHIELD_TOKEN); CI uses GitHub OIDC."
           }
         },
         "type": "object",
@@ -4083,6 +4083,26 @@
               "failed"
             ],
             "title": "Status"
+          },
+          "rules_sha256": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Rules Sha256",
+            "description": "Hash of each rule set Semgrep ran",
+            "default": {}
+          },
+          "duration_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration S"
           }
         },
         "type": "object",

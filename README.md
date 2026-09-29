@@ -57,13 +57,13 @@ docker compose exec -T backend python -c "import json; from app.main import app;
 ```
 
 - **Dashboard users** sign in with GitHub at `/api/auth/github/login`. New users get the `developer` role; an admin promotes them (`PATCH /api/users/{id}/role`). Roles rank admin > maintainer > reviewer > developer.
-- **CI** uploads to `POST /api/scans/results` with `Authorization: Bearer cst_...`, a per-repository token. Only its SHA-256 hash is stored.
+- **CI** uploads to `POST /api/scans/results` with a short-lived **GitHub OIDC** token; only tokens from the repository's `.github/workflows/commitshield.yml` on its default branch are accepted, so a pull request can't forge results. A per-repository `Bearer cst_...` token (only its SHA-256 is stored) remains for local tools; `ALLOW_CI_TOKENS=false` turns it off.
 
 Before GitHub OAuth is configured, use the admin CLI (both commands are audited):
 
 ```sh
 docker compose exec backend python -m app.cli session <github_user_id>   # session JWT for /docs "Authorize"
-docker compose exec backend python -m app.cli ci-token owner/repo         # CI upload token, shown once
+docker compose exec backend python -m app.cli ci-token owner/repo         # CI token for local uploads, shown once
 ```
 
 ## GitHub enforcement
