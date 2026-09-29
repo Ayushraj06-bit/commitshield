@@ -4,7 +4,7 @@ Generated from `docs/openapi.json` (API 0.8.0) by `scripts/gen_api_docs.py`. Int
 
 Risk-aware secure code integration. CI uploads raw Semgrep, Gitleaks and OSV-Scanner output; the API normalizes it, applies the repository policy and returns PASS / WARN / BLOCK with reasons.
 
-Auth: dashboard users sign in with GitHub (session cookie, or `Authorization: Bearer <session JWT>`). CI uploads use a per-repository `Bearer cst_...` token.
+Auth: dashboard users sign in with GitHub (session cookie, or `Authorization: Bearer <session JWT>`). CI uploads authenticate with a GitHub OIDC token from the repository's CommitShield workflow on its default branch (or, for local tools, a per-repository `Bearer cst_...` token).
 
 Auth column: **session** = GitHub sign-in cookie or `Authorization: Bearer <session JWT>`; **role+** = that role or higher (admin > maintainer > reviewer > developer).
 
@@ -26,7 +26,7 @@ Auth column: **session** = GitHub sign-in cookie or `Authorization: Bearer <sess
 | PATCH | [`/api/repositories/{repository_id}/settings`](#patch-api-repositories-repository_id-settings) | session, admin+ | Update Settings |
 | POST | [`/api/policies/validate`](#post-api-policies-validate) | session, maintainer+ | Validate Policy |
 | GET | [`/api/policies/templates`](#get-api-policies-templates) | session | List Templates |
-| POST | [`/api/scans/results`](#post-api-scans-results) | CI token `Bearer cst_…` | Upload Results |
+| POST | [`/api/scans/results`](#post-api-scans-results) | GitHub OIDC token (or CI token `Bearer cst_…`) | Upload Results |
 | GET | [`/api/scans/{scan_id}`](#get-api-scans-scan_id) | session | Get Scan |
 | GET | [`/api/scans/{scan_id}/decision`](#get-api-scans-scan_id-decision) | session | Get Decision |
 | GET | [`/api/scans/{scan_id}/findings`](#get-api-scans-scan_id-findings) | session | List Findings |
@@ -236,9 +236,10 @@ The YAML policies shipped in /policies. Repositories without a saved policy use 
 <a id="post-api-scans-results"></a>
 ### `POST /api/scans/results`
 
-**Auth:** CI token `Bearer cst_…`
+**Auth:** GitHub OIDC token (or CI token `Bearer cst_…`)
 
-CI upload (auth: `Bearer cst_...` per-repository token). Idempotent on repository + commit_sha + scan_type.
+CI upload. Auth: a GitHub Actions OIDC token from the repository's CommitShield workflow on its default
+branch (preferred), or a per-repository CI token `Bearer cst_...`. Idempotent on repository + commit_sha + scan_type.
 
 Raw scanner JSON is normalized, deduplicated and redacted here, then judged by the repository's
 current policy. Missing, failed or malformed scanner output fails closed on protected branches.
@@ -246,7 +247,7 @@ The decision is then published as the "CommitShield" check run on the commit (Gi
 
 **Body** (`application/json`): `UploadPayload`
 
-**Responses:** `201` UploadResult Successful Response; `200` UploadResult Replay: identical results were already recorded; `401`  Missing or unknown CI token; `403`  CI token belongs to a different repository; `409`  Different results already recorded for this commit and scan type; `413`  Upload larger than MAX_UPLOAD_BYTES; `422` HTTPValidationError Validation Error
+**Responses:** `201` UploadResult Successful Response; `200` UploadResult Replay: identical results were already recorded; `401`  Missing or invalid CI credentials (OIDC token or CI token); `403`  Credentials belong to a different repository, or the OIDC token is not from the repository's CommitShield workflow on its default branch; `409`  Different results already recorded for this commit and scan type; `413`  Upload larger than MAX_UPLOAD_BYTES; `422` HTTPValidationError Validation Error
 
 <a id="get-api-scans-scan_id"></a>
 ### `GET /api/scans/{scan_id}`
@@ -487,7 +488,7 @@ a delivery that failed earlier is processed again when GitHub redelivers it.
 | Field | Type | Required | Notes |
 |---|---|---|---|
 | `repository_id` | integer | yes |  |
-| `token` | string | yes | Shown once. Store it as the COMMITSHIELD_TOKEN repo secret. |
+| `token` | string | yes | Shown once. For local uploads (COMMITSHIELD_TOKEN); CI uses GitHub OIDC. |
 
 ### DashboardSummary
 

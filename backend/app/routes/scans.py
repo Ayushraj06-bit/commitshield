@@ -24,8 +24,9 @@ router = APIRouter(prefix="/api", tags=["scans"])
     status_code=status.HTTP_201_CREATED,
     responses={
         200: {"model": UploadResult, "description": "Replay: identical results were already recorded"},
-        401: {"description": "Missing or unknown CI token"},
-        403: {"description": "CI token belongs to a different repository"},
+        401: {"description": "Missing or invalid CI credentials (OIDC token or CI token)"},
+        403: {"description": "Credentials belong to a different repository, or the OIDC token is not from the "
+                              "repository's CommitShield workflow on its default branch"},
         409: {"description": "Different results already recorded for this commit and scan type"},
         413: {"description": "Upload larger than MAX_UPLOAD_BYTES"},
     },

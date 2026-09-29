@@ -56,6 +56,7 @@ real deployment:
 ## Limitations of this review
 
 - It is a self-review by the authors, with automated tests, not an independent penetration test.
-- Rate limiting is per process and per IP; it slows brute force but is not DDoS protection.
-- The remaining accepted risks (repository write access vs. the CI token, stateless sessions, unpinned
-  registry Semgrep rules) are described in [threat-model.md](threat-model.md#accepted-risks-known-limitations).
+- Rate limiting is per client IP (counters shared by all workers in PostgreSQL); it slows brute force but is not
+  DDoS protection, and clients behind one NAT share a budget.
+- The remaining accepted risks (write access to the default branch, stateless sessions, opt-in registry Semgrep
+  packs) are described in [threat-model.md](threat-model.md#accepted-risks-known-limitations).

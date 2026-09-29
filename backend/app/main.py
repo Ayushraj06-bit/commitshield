@@ -25,7 +25,8 @@ app = FastAPI(
         "Risk-aware secure code integration. CI uploads raw Semgrep, Gitleaks and OSV-Scanner output; "
         "the API normalizes it, applies the repository policy and returns PASS / WARN / BLOCK with reasons.\n\n"
         "Auth: dashboard users sign in with GitHub (session cookie, or `Authorization: Bearer <session JWT>`). "
-        "CI uploads use a per-repository `Bearer cst_...` token."
+        "CI uploads authenticate with a GitHub OIDC token from the repository's CommitShield workflow on its "
+        "default branch (or, for local tools, a per-repository `Bearer cst_...` token)."
     ),
 )
 app.add_middleware(
