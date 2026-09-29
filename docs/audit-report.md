@@ -76,3 +76,17 @@ Backend image **445 MB** (100 MB compressed) built in 31 s.
 `scripts/e2e.py` with the pinned Semgrep, Gitleaks and OSV-Scanner images: main **PASS**, vulnerable PR **BLOCK**
 (secret), fixed PR **PASS**, about 6 s per scan; 6 of 6 planted issues found, 0 false positives. The corpus is small
 and ours, so this says nothing about real-world accuracy.
+
+## Issues log (running)
+
+Severity: **C** critical, **H** high, **M** medium, **L** low. Status: ✅ fixed (commit), 📋 listed for a decision,
+⏳ open.
+
+| ID | Sev | Phase | File | Problem | Fix | Status |
+|---|---|---|---|---|---|---|
+| S1 | C | 2/5 | `scanners/run_scanners.py` | Semgrep ran with `--exclude=.commitshield --exclude=.github`, which match a directory of that name **at any depth** of the PR checkout. A PR could put `eval()` in `src/.commitshield/x.js`, `require()` it, and Semgrep never saw it. Reproduced: 3 planted findings hidden | Exclusions removed; clean demo `main` (with its vendored tooling) still has 0 findings | ✅ `fc78b50` |
+| S2 | C | 2/5 | `scanners/run_scanners.py` | In git mode (`--git-range`, what CI runs) Gitleaks also loads `<checkout>/.gitleaksignore`; no flag disables it. A PR adding a `.gitleaksignore` with its own leak fingerprint got **0 findings** with the pinned 8.30.1 binary | Gitleaks scans `<checkout>/.git` (same history, a directory PR content can't write to); regression test runs the real binary | ✅ `499a030` |
+| B1 | M | 8 | `backend/app/routes/exceptions.py` | The engine matches exceptions by fingerprint **or** tracking key, but finding detail looked them up by fingerprint only: after code moved, the drawer showed no exception for a waived finding | `latest_for` matches the same way as the engine | ✅ `db1b305` |
+| B2 | M | 5 | `backend/app/github.py` | A missing or non-PEM `GITHUB_APP_PRIVATE_KEY_PATH` raised `FileNotFoundError`/`ValueError` past `publish_decision`, so an already-stored upload returned 500 | Key errors become `GitHubError`; upload returns 201 with `check_run: failed` | ✅ `0418756` |
+| T3 | L | 1 | `backend/tests/test_redact.py` | The redaction filter was only unit-tested, not through `setup_logging()` with uvicorn's loggers | End-to-end test, mutation-checked (fails without the filter) | ✅ `269a492` |
+| T4 | L | 3 | `backend/tests/test_contracts.py` | No test proved *every* list endpoint paginates and *every* write is audited | Route-inventory tests from the OpenAPI spec, mutation-checked | ✅ `a0c7c65` |
