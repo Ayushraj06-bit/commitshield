@@ -193,3 +193,17 @@ def test_malformed_scanner_json_marks_the_scanner_failed(monkeypatch, tmp_path):
                         lambda *a, **k: subprocess.CompletedProcess(a, 0, stdout=b"not json {", stderr=b""))
     status, output = run_scanners.run("gitleaks", run_scanners.SCANNERS["gitleaks"], tmp_path, native=False)
     assert status["status"] == "failed" and output is None
+
+
+def test_startup_refuses_the_example_jwt_secret():
+    """The .env.example placeholder is 45 chars, so a length check alone let the API start with a publicly
+    known signing key: anyone could forge an admin session (the demo exposes the API through a tunnel)."""
+    from pydantic import ValidationError
+
+    from app.config import Settings
+
+    placeholder = next(line.split("=", 1)[1] for line in (Path(__file__).parents[2] / ".env.example")
+                       .read_text().splitlines() if line.startswith("JWT_SECRET="))
+    with pytest.raises(ValidationError, match="placeholder"):
+        Settings(database_url="postgresql+psycopg://x@localhost/x", jwt_secret=placeholder)
+    assert Settings(database_url="postgresql+psycopg://x@localhost/x", jwt_secret="k" * 48).jwt_secret
