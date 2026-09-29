@@ -1,0 +1,129 @@
+@import "tailwindcss";
+@import "@fontsource-variable/inter";
+@import "@fontsource-variable/jetbrains-mono";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* Semantic tokens: components use these names, the values switch with the theme. */
+@theme inline {
+  --font-sans: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono Variable", ui-monospace, SFMono-Regular, monospace;
+
+  --color-canvas: var(--canvas);
+  --color-surface: var(--surface);
+  --color-raised: var(--raised);
+  --color-line: var(--line);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-accent: var(--accent);
+  --color-accent-ink: var(--accent-ink);
+  --color-cyan: #22d3ee;
+  --color-indigo: #6366f1;
+
+  --color-pass: #22c55e;
+  --color-warn: #f59e0b;
+  --color-block: #ef4444;
+  --color-pass-ink: var(--pass-ink);
+  --color-warn-ink: var(--warn-ink);
+  --color-block-ink: var(--block-ink);
+
+  --radius-card: 12px;
+  --shadow-soft: 0 1px 2px rgb(0 0 0 / 0.06), 0 8px 24px -12px rgb(0 0 0 / 0.25);
+}
+
+/* Light mode (AA contrast on white). */
+:root {
+  --canvas: #f8fafc;
+  --surface: #ffffff;
+  --raised: #f1f5f9;
+  --line: #e2e8f0;
+  --ink: #0f172a;
+  --muted: #475569;
+  --accent: #4f46e5;
+  --accent-ink: #4338ca;
+  --pass-ink: #15803d;
+  --warn-ink: #b45309;
+  --block-ink: #b91c1c;
+  color-scheme: light;
+}
+
+/* Dark mode first: the "security console". */
+.dark {
+  --canvas: #0b0f19;
+  --surface: #111827;
+  --raised: #0f1623;
+  --line: #1f2937;
+  --ink: #e5e7eb;
+  --muted: #9ca3af;
+  --accent: #6366f1;
+  --accent-ink: #a5b4fc;
+  --pass-ink: #4ade80;
+  --warn-ink: #fbbf24;
+  --block-ink: #f87171;
+  color-scheme: dark;
+}
+
+html,
+body,
+#root {
+  min-height: 100%;
+}
+
+body {
+  @apply bg-canvas text-ink font-sans antialiased;
+}
+
+/* Visible keyboard focus everywhere. */
+:focus-visible {
+  outline: 2px solid var(--color-cyan);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+.text-gradient {
+  background: linear-gradient(90deg, #818cf8, #22d3ee);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.bg-gradient-accent {
+  background: linear-gradient(135deg, #6366f1, #22d3ee);
+}
+
+/* Shimmer for skeletons (transform-only animation). */
+.shimmer {
+  position: relative;
+  overflow: hidden;
+  background: var(--raised);
+}
+.shimmer::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  background: linear-gradient(90deg, transparent, rgb(148 163 184 / 0.14), transparent);
+  animation: shimmer 1.4s infinite;
+}
+@keyframes shimmer {
+  to {
+    transform: translateX(100%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .shimmer::after {
+    animation: none;
+  }
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+  }
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+}

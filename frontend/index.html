@@ -1,9 +1,18 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" class="dark">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="dark light" />
+    <meta name="description" content="CommitShield: risk-aware secure code integration and CI/CD enforcement" />
     <title>CommitShield</title>
+    <link rel="icon" type="image/svg+xml" href="/shield.svg" />
+    <script>
+      // Apply the saved theme before first paint (dark by default).
+      try {
+        if (localStorage.getItem("cs-theme") === "light") document.documentElement.classList.remove("dark");
+      } catch {}
+    </script>
   </head>
   <body>
     <div id="root"></div>
