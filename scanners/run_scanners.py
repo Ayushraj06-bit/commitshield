@@ -27,9 +27,11 @@ import urllib.request
 from pathlib import Path
 
 RULES = Path(__file__).resolve().parent / "semgrep"
+CONFIG = Path(__file__).resolve().parent / "config"
 DOCKER_ROOT = "/src"
 CONTEXT_LINES = 2
 MAX_CONTEXT_FILE_BYTES = 2 * 1024 * 1024
+NONCE = os.urandom(8).hex()  # per run, so a repository can't ship a file with this name
 SCAN_TIMEOUT_S = 900  # a hung scanner becomes "failed", so the API fails closed
 # BASE..HEAD made of SHAs or ref names; no leading "-" so nothing can be read as a git option.
 GIT_RANGE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_./-]*\.\.[A-Za-z0-9_][A-Za-z0-9_./-]*$")
@@ -41,9 +43,12 @@ SCANNERS = {
         "image": "semgrep/semgrep:1.177.0@sha256:acaac22ffc7b7cc5926de0751b223bce0b2491c33d18422fa72f632c78d81198",
         "docker_cmd": ["semgrep"],
         "native_source": "pypi:semgrep==1.177.0",  # installed by pip from semgrep-pin.txt
-        # Our versioned rules ({rules}) + registry packs.
-        "args": ["scan", "--config", "{rules}", "--config", "p/python", "--config", "p/javascript",
-                 "--json", "--metrics", "off", "--disable-version-check", "--quiet", "."],
+        # Only our versioned rules by default ({registry} adds opt-in packs). Suppressions inside the scanned
+        # repo are ignored: nosemgrep comments (--disable-nosem) and its .semgrepignore files (a random,
+        # nonexistent ignore-file name). Rule IDs stay unprefixed (--no-rewrite-rule-ids).
+        "args": ["scan", "--config", "{rules}", "{registry}", "--json", "--metrics", "off",
+                 "--disable-version-check", "--quiet", "--disable-nosem", "--no-rewrite-rule-ids",
+                 "--x-semgrepignore-filename={nonce}", "--exclude=.commitshield", "--exclude=.github", "."],
         "version_args": ["--version"],
         "ok_exit_codes": {0},
     },
@@ -56,7 +61,13 @@ SCANNERS = {
             "sha256": "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb",
             "member": "gitleaks",
         },
-        "args": ["dir", ".", "--report-format", "json", "--report-path", "-", "--exit-code", "0", "--no-banner"],
+        # Our config (built-in rules only) and an empty ignore file, so the scanned repo's .gitleaks.toml,
+        # .gitleaksignore and gitleaks:allow comments can't hide a secret.
+        # Gitleaks also reads .gitleaksignore from its working directory, so it runs from OUTSIDE the
+        # checkout and scans it by absolute path ({source}); paths are made repo-relative afterwards.
+        "args": ["dir", "{source}", "--report-format", "json", "--report-path", "-", "--exit-code", "0", "--no-banner",
+                 "--config", "{config}/gitleaks.toml", "--gitleaks-ignore-path", "{config}/.gitleaksignore",
+                 "--ignore-gitleaks-allow"],
         "version_args": ["version"],
         "ok_exit_codes": {0},
     },
@@ -68,7 +79,8 @@ SCANNERS = {
             "url": "https://github.com/google/osv-scanner/releases/download/v2.6.0/osv-scanner_linux_amd64",
             "sha256": "ca69b3d3cd08f889a49dc0a383122f71cc528b83803671df5fd874d97485b108",
         },
-        "args": ["scan", "source", "--recursive", "--format", "json", "."],
+        # --config overrides any osv-scanner.toml in the scanned repo (which could ignore vulnerabilities).
+        "args": ["scan", "source", "--recursive", "--format", "json", "--config", "{config}/osv-scanner.toml", "."],
         "version_args": ["--version"],
         "ok_exit_codes": {0, 1, 128},  # 1 = vulnerabilities found, 128 = no lockfiles found
     },
@@ -128,6 +140,18 @@ def add_context(name: str, data, root: Path):
     return data
 
 
+def relativize_gitleaks(leaks: list, root: str) -> list:
+    """Gitleaks reports absolute paths when scanning by absolute path; make File/Fingerprint repo-relative."""
+    prefix = Path(root).as_posix().rstrip("/") + "/"
+    for leak in leaks:
+        for field in ("File", "Fingerprint"):
+            value = leak.get(field)
+            if isinstance(value, str):
+                value = value.replace("\\", "/")
+                leak[field] = value[len(prefix):] if value.startswith(prefix) else value
+    return leaks
+
+
 def relativize_osv(report: dict, root: str) -> dict:
     """OSV reports absolute lockfile paths; make them repo-relative so they don't leak runner paths."""
     for result in report.get("results") or []:
@@ -144,15 +168,55 @@ def _command(name: str, spec: dict, target: Path, native: bool, version: bool = 
         if not GIT_RANGE.fullmatch(git_range) or ".." in git_range.replace("..", "", 1):
             raise ValueError(f"refusing suspicious git range {git_range!r}")
         # Every commit in the range, so a secret added and then deleted within a PR is still caught.
-        args = ["git", ".", "--log-opts", git_range, *args[2:]]
+        args = ["git", "{source}", "--log-opts", git_range, *args[2:]]
+    packs = registry_packs() if name == "semgrep" and not version else {}
+    outside = name == "gitleaks"  # see the gitleaks args comment
     if native:
-        rules = str(RULES)
-        return [shutil.which(name) or name, *(a.replace("{rules}", rules) for a in args)], target
+        paths = {"rules": str(RULES), "config": str(CONFIG), "source": str(target)}
+        registry = [x for pack in packs.values() for x in ("--config", str(pack["path"]))]
+        return [shutil.which(name) or name, *_expand(args, paths, registry)], CONFIG if outside else target
     docker = ["docker", "run", "--rm", "--pull", "missing", "-v", f"{target}:{DOCKER_ROOT}:ro",
               # git refuses repos owned by another uid ("dubious ownership") without this.
               "-e", "GIT_CONFIG_COUNT=1", "-e", "GIT_CONFIG_KEY_0=safe.directory", "-e", "GIT_CONFIG_VALUE_0=*",
-              "-v", f"{RULES}:/rules:ro", "-w", DOCKER_ROOT, spec["image"], *spec["docker_cmd"]]
-    return [*docker, *(a.replace("{rules}", "/rules") for a in args)], None
+              "-v", f"{RULES}:/rules:ro", "-v", f"{CONFIG}:/cs-config:ro"]
+    registry = []
+    for i, pack in enumerate(packs.values()):
+        docker += ["-v", f"{pack['path']}:/registry/{i}.yml:ro"]
+        registry += ["--config", f"/registry/{i}.yml"]
+    docker += ["-w", "/tmp" if outside else DOCKER_ROOT, spec["image"], *spec["docker_cmd"]]
+    return [*docker, *_expand(args, {"rules": "/rules", "config": "/cs-config", "source": DOCKER_ROOT}, registry)], None
+
+
+def _expand(args: list[str], paths: dict[str, str], registry: list[str]) -> list[str]:
+    out = []
+    for a in args:
+        if a == "{registry}":
+            out += registry
+        else:
+            out.append(a.replace("{rules}", paths["rules"]).replace("{config}", paths["config"])
+                        .replace("{source}", paths.get("source", "."))
+                        .replace("{nonce}", f".commitshield-no-ignore-{NONCE}"))
+    return out
+
+
+_registry_cache: dict[str, dict] | None = None
+
+
+def registry_packs() -> dict[str, dict]:
+    """Opt-in Semgrep registry packs (COMMITSHIELD_SEMGREP_REGISTRY="p/python,p/javascript"). Each is
+    downloaded once and its SHA-256 recorded in the manifest, so the exact rules used by a scan are known."""
+    global _registry_cache
+    if _registry_cache is None:
+        _registry_cache = {}
+        for pack in filter(None, (p.strip() for p in os.environ.get("COMMITSHIELD_SEMGREP_REGISTRY", "").split(","))):
+            if not re.fullmatch(r"p/[a-z0-9-]+", pack):
+                raise ValueError(f"unsupported registry pack {pack!r}")
+            with urllib.request.urlopen(f"https://semgrep.dev/c/{pack}", timeout=60) as r:
+                blob = r.read()
+            path = Path(tempfile.gettempdir()) / f"commitshield-{pack.replace('/', '-')}.yml"
+            path.write_bytes(blob)
+            _registry_cache[pack] = {"path": path, "sha256": hashlib.sha256(blob).hexdigest()}
+    return _registry_cache
 
 
 def run(name: str, spec: dict, target: Path, native: bool, git_range: str | None = None) -> tuple[dict, bytes | None]:
@@ -163,6 +227,9 @@ def run(name: str, spec: dict, target: Path, native: bool, git_range: str | None
     else:
         source = spec["native_source"]
     status = {"version": spec["version"], "image": source}
+    if name == "semgrep":
+        status["rules_sha256"] = {"commitshield": hashlib.sha256(
+            b"".join(p.read_bytes() for p in sorted(RULES.glob("*.yml")))).hexdigest()}
     if native:  # Docker pins by digest; for binaries, confirm the installed version is the pinned one.
         cmd, cwd = _command(name, spec, target, native, version=True)
         try:
@@ -176,6 +243,8 @@ def run(name: str, spec: dict, target: Path, native: bool, git_range: str | None
     started = time.monotonic()
     try:
         cmd, cwd = _command(name, spec, target, native, git_range=git_range)
+        if name == "semgrep":
+            status["rules_sha256"] |= {pack: info["sha256"] for pack, info in registry_packs().items()}
         proc = subprocess.run(cmd, cwd=cwd, capture_output=True, timeout=SCAN_TIMEOUT_S)
         code, output, stderr = proc.returncode, proc.stdout, proc.stderr
     except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
@@ -186,7 +255,10 @@ def run(name: str, spec: dict, target: Path, native: bool, git_range: str | None
     ok = code in spec["ok_exit_codes"]
     if ok:
         try:
-            data = add_context(name, json.loads(output), target)
+            data = json.loads(output)
+            if name == "gitleaks":
+                data = relativize_gitleaks(data, DOCKER_ROOT if not native else str(target))
+            data = add_context(name, data, target)
             if name == "gitleaks":
                 data = mask_gitleaks(data)
             if name == "osv-scanner":

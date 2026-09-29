@@ -80,6 +80,6 @@ def test_runner_captures_masked_context_around_findings(tmp_path):
 def test_gitleaks_scans_the_pr_commit_range_when_given():
     spec = run_scanners.SCANNERS["gitleaks"]
     cmd, _ = run_scanners._command("gitleaks", spec, Path("/repo"), native=True, git_range="abc..def")
-    assert cmd[1:5] == ["git", ".", "--log-opts", "abc..def"] and "--report-path" in cmd
+    assert cmd[1:5] == ["git", str(Path("/repo")), "--log-opts", "abc..def"] and "--report-path" in cmd
     cmd, _ = run_scanners._command("gitleaks", spec, Path("/repo"), native=True)
-    assert cmd[1:3] == ["dir", "."]
+    assert cmd[1:3] == ["dir", str(Path("/repo"))]

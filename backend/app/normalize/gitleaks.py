@@ -2,7 +2,7 @@
 
 from pydantic import BaseModel, Field, TypeAdapter
 
-from app.normalize.schema import NormalizedFinding, Severity, clean_path, fingerprint, snippet_from
+from app.normalize.schema import NormalizedFinding, Severity, clean_path, fingerprint, snippet_from, track_key
 from app.redact import mask
 
 TOOL = "gitleaks"
@@ -41,9 +41,12 @@ def parse(data: bytes, repo: str) -> list[NormalizedFinding]:
         # Gitleaks has no severity. Provider rules match an exact token format -> critical;
         # generic entropy rules are noisier -> high. Mapping is fixed, not learned.
         generic = leak.RuleID.startswith("generic")
+        snippet = snippet_from(_mask_context(leak.CommitShieldContext, leak.Secret))
+        fp = fingerprint(TOOL, leak.RuleID, repo, path, leak.StartLine)
         findings.append(
             NormalizedFinding(
-                fingerprint=fingerprint(TOOL, leak.RuleID, repo, path, leak.StartLine),
+                fingerprint=fp,
+                track_key=track_key(TOOL, leak.RuleID, repo, path, leak.StartLine, snippet, fp),
                 tool=TOOL,
                 rule_id=leak.RuleID,
                 severity=Severity.HIGH if generic else Severity.CRITICAL,
@@ -53,7 +56,7 @@ def parse(data: bytes, repo: str) -> list[NormalizedFinding]:
                 message_redacted=f"{(leak.Description or leak.RuleID).rstrip('.')}. Secret: {mask(leak.Secret)}",
                 remediation=REMEDIATION,
                 reference_url=RULES_URL,
-                snippet=snippet_from(_mask_context(leak.CommitShieldContext, leak.Secret)),
+                snippet=snippet,
                 source_ids=[leak.Fingerprint],
             )
         )

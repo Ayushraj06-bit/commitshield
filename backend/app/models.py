@@ -89,7 +89,8 @@ class Finding(Base):
     __table_args__ = (UniqueConstraint("scan_id", "fingerprint"),)
     id: Mapped[int] = mapped_column(primary_key=True)
     scan_id: Mapped[int] = mapped_column(ForeignKey("scans.id"))
-    fingerprint: Mapped[str] = mapped_column(String(64), index=True)
+    fingerprint: Mapped[str] = mapped_column(String(64), index=True)  # line-based: dedup within a scan
+    track_key: Mapped[str] = mapped_column(String(64), index=True)  # content-based: follows moved code
     source_tool: Mapped[str] = mapped_column(enum("source_tool", SOURCE_TOOLS))
     rule_id: Mapped[str] = mapped_column(String(255))
     severity: Mapped[str] = mapped_column(enum("finding_severity", SEVERITIES), index=True)
@@ -154,6 +155,7 @@ class PolicyException(Base):
     )
     id: Mapped[int] = mapped_column(primary_key=True)
     fingerprint: Mapped[str] = mapped_column(String(64), index=True)
+    track_key: Mapped[str | None] = mapped_column(String(64), index=True)  # matches findings even after code moves
     repository_id: Mapped[int] = mapped_column(ForeignKey("repositories.id"), index=True)
     reason: Mapped[str] = mapped_column(Text)
     requested_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
@@ -182,6 +184,15 @@ class WebhookDelivery(Base):
     error: Mapped[str | None] = mapped_column(Text)
     received_at: Mapped[datetime] = mapped_column(server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+
+class RateLimitWindow(Base):
+    """Request counts per (rule, client) per minute, shared by all API workers."""
+
+    __tablename__ = "rate_limit_windows"
+    key: Mapped[str] = mapped_column(String(200), primary_key=True)
+    window: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    count: Mapped[int]
 
 
 class AuditEvent(Base):

@@ -37,6 +37,7 @@ class _Frozen(BaseModel):
 class EngineFinding(_Frozen):
     id: int
     fingerprint: str
+    track_key: str | None = None  # content-based; exceptions match on it so they survive code moving
     source_tool: str
     rule_id: str
     severity: Severity
@@ -49,6 +50,7 @@ class EngineFinding(_Frozen):
 class EngineException(_Frozen):
     id: int
     fingerprint: str
+    track_key: str | None = None
     repository_id: int
     status: str
     expires_at: AwareDatetime
@@ -155,9 +157,12 @@ def apply_exceptions(inp: EngineInput, judged: list[_Judged]):
     for e in sorted(inp.exceptions, key=lambda e: e.id):
         if e.status == "approved" and e.expires_at > inp.evaluated_at and e.repository_id == inp.repository_id:
             active.setdefault(e.fingerprint, e)
+            if e.track_key:
+                active.setdefault(f"track:{e.track_key}", e)
     keep, waived, ignored = [], [], []
     for j in judged:
-        exc = active.get(j.finding.fingerprint)
+        exc = active.get(j.finding.fingerprint) or (
+            active.get(f"track:{j.finding.track_key}") if j.finding.track_key else None)
         if exc and j.rule in inp.policy.exceptions_can_waive:
             waived.append((j, exc))
         else:

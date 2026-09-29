@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 from typing import get_args
 
 from fastapi import HTTPException, status
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -73,7 +73,8 @@ def _replay(db: Session, scan: Scan, digest: str) -> tuple[Scan, Decision, int, 
     return scan, decision, count, False
 
 
-def ingest(db: Session, repo: Repository, payload: UploadPayload) -> tuple[Scan, Decision, int, bool]:
+def ingest(db: Session, repo: Repository, payload: UploadPayload, auth: str = "ci_token",
+           run: str | None = None) -> tuple[Scan, Decision, int, bool]:
     """Returns (scan, decision, finding_count, created). Same key + same payload replays the stored result."""
     if payload.repository != repo.full_name:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "CI token belongs to a different repository")
@@ -96,7 +97,10 @@ def ingest(db: Session, repo: Repository, payload: UploadPayload) -> tuple[Scan,
         repository_id=repo.id, commit_sha=payload.commit_sha, scan_type=payload.scan_type,
         pr_number=payload.pr_number, branch=payload.branch, base_branch=payload.base_branch,
         payload_sha256=digest, status="completed", started_at=now, completed_at=now,
-        tool_versions_json={t: {"version": r.version, "image": r.image} for t, r in payload.manifest.scanners.items()},
+        tool_versions_json={t: {"version": r.version, "image": r.image,
+                                **({"rules_sha256": r.rules_sha256} if r.rules_sha256 else {}),
+                                **({"duration_s": r.duration_s} if r.duration_s is not None else {})}
+                            for t, r in payload.manifest.scanners.items()},
     )
     db.add(scan)
     try:
@@ -106,20 +110,23 @@ def ingest(db: Session, repo: Repository, payload: UploadPayload) -> tuple[Scan,
         return _replay(db, db.scalar(select(Scan).where(*key)), digest)
 
     fingerprints = [f.fingerprint for f in normalized]
+    keys = [f.track_key or f.fingerprint for f in normalized]
+    # First seen follows the tracking key, so a finding whose code merely moved keeps its original date.
     first_seen = dict(db.execute(
-        select(Finding.fingerprint, func.min(Finding.first_seen)).join(Scan)
-        .where(Scan.repository_id == repo.id, Finding.fingerprint.in_(fingerprints))
-        .group_by(Finding.fingerprint)
+        select(Finding.track_key, func.min(Finding.first_seen)).join(Scan)
+        .where(Scan.repository_id == repo.id, Finding.track_key.in_(keys))
+        .group_by(Finding.track_key)
     ).all())
     rows = [
         Finding(
-            scan_id=scan.id, fingerprint=f.fingerprint, source_tool=f.tool, rule_id=f.rule_id,
+            scan_id=scan.id, fingerprint=f.fingerprint, track_key=f.track_key or f.fingerprint,
+            source_tool=f.tool, rule_id=f.rule_id,
             severity=f.severity, original_severity=f.original_severity, confidence=f.confidence,
             file_path=f.file_path, line_start=f.line_start, ecosystem=f.ecosystem, package=f.package,
             package_version=f.package_version, advisory_id=f.advisory_id, fixed_version=f.fixed_version,
             message_redacted=f.message_redacted, remediation=f.remediation, source_ids=f.source_ids,
             reference_url=f.reference_url, snippet=f.snippet.model_dump() if f.snippet else None,
-            first_seen=first_seen.get(f.fingerprint, now), last_seen=now,
+            first_seen=first_seen.get(f.track_key or f.fingerprint, now), last_seen=now,
         )
         for f in normalized
     ]
@@ -131,8 +138,9 @@ def ingest(db: Session, repo: Repository, payload: UploadPayload) -> tuple[Scan,
         scan_id=scan.id, repository_id=repo.id, repository=repo.full_name, commit_sha=scan.commit_sha,
         target_branch=payload.base_branch or payload.branch,
         findings=rows, scanner_statuses=statuses,
-        exceptions=db.scalars(select(PolicyException).where(PolicyException.repository_id == repo.id,
-                                                            PolicyException.fingerprint.in_(fingerprints))).all(),
+        exceptions=db.scalars(select(PolicyException).where(
+            PolicyException.repository_id == repo.id,
+            or_(PolicyException.fingerprint.in_(fingerprints), PolicyException.track_key.in_(keys)))).all(),
         policy=policy, policy_version=policy_row.version if policy_row else 0, evaluated_at=now,
     ))
 
@@ -151,6 +159,6 @@ def ingest(db: Session, repo: Repository, payload: UploadPayload) -> tuple[Scan,
     audit(db, None, "scan.ingested", "scan", scan.id, repository=repo.full_name, commit_sha=payload.commit_sha,
           scan_type=payload.scan_type, decision=result.decision, decisive_rule=result.decisive_rule,
           policy=f"{result.policy_name}@v{result.policy_version}", risk_score=result.risk_score,
-          findings=len(rows))
+          findings=len(rows), auth=auth, run=run)
     db.commit()
     return scan, decision, len(rows), True

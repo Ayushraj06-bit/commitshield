@@ -83,14 +83,16 @@ def request_exception(finding_id: int, body: ExceptionCreate, db: DB, user: Curr
     if not now < body.expires_at <= now + timedelta(days=MAX_DAYS):
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, f"expires_at must be within the next {MAX_DAYS} days")
     open_one = db.scalar(select(PolicyException.id).where(
-        PolicyException.repository_id == repository_id, PolicyException.fingerprint == finding.fingerprint,
+        PolicyException.repository_id == repository_id,
+        or_(PolicyException.fingerprint == finding.fingerprint, PolicyException.track_key == finding.track_key),
         or_(PolicyException.status == "pending",
             and_(PolicyException.status == "approved", PolicyException.expires_at > now))))
     if open_one:
         raise HTTPException(status.HTTP_409_CONFLICT, f"Exception {open_one} is already pending or active")
     where = f"{finding.package} {finding.package_version}" if finding.package else f"{finding.file_path}:{finding.line_start}"
     exc = PolicyException(
-        fingerprint=finding.fingerprint, repository_id=repository_id, reason=body.reason, requested_by=user.id,
+        fingerprint=finding.fingerprint, track_key=finding.track_key, repository_id=repository_id,
+        reason=body.reason, requested_by=user.id,
         expires_at=body.expires_at, status="pending", summary=f"{finding.rule_id} at {where}"[:500],
         severity=finding.severity, required_approvals=2 if finding.severity in TWO_APPROVER_SEVERITIES else 1)
     db.add(exc)

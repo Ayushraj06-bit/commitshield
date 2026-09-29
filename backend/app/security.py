@@ -1,12 +1,16 @@
 """HTTP hardening middleware: per-client rate limits and security headers."""
 
+import logging
 import math
 import time
 
+from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import MutableHeaders
 from starlette.responses import JSONResponse
 
 from app.config import settings
+
+log = logging.getLogger("commitshield.security")
 
 DOCS_PATHS = ("/docs", "/redoc", "/openapi.json")
 API_CSP = "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
@@ -24,12 +28,46 @@ def client_ip(scope) -> str:
     return client[0] if client else "unknown"
 
 
+class MemoryStore:
+    """Counters in this process only (tests, or RATE_LIMIT_STORE=memory for a single worker)."""
+
+    def __init__(self):
+        self.counts: dict[tuple[str, int], int] = {}
+
+    def hit(self, key: str, window: int) -> int:
+        if len(self.counts) > 50_000:  # drop stale windows so memory stays bounded
+            self.counts = {k: v for k, v in self.counts.items() if k[1] >= window}
+        self.counts[(key, window)] = self.counts.get((key, window), 0) + 1
+        return self.counts[(key, window)]
+
+
+class DatabaseStore:
+    """Counters in PostgreSQL: one atomic upsert per request, shared by every API worker and replica."""
+
+    def __init__(self, session_factory=None):
+        self.session_factory = session_factory
+
+    def hit(self, key: str, window: int) -> int:
+        from sqlalchemy.dialects.postgresql import insert
+
+        from app.db import SessionLocal
+        from app.models import RateLimitWindow
+
+        with (self.session_factory or SessionLocal)() as db:
+            count = db.execute(
+                insert(RateLimitWindow).values(key=key, window=window, count=1)
+                .on_conflict_do_update(index_elements=["key", "window"], set_={"count": RateLimitWindow.count + 1})
+                .returning(RateLimitWindow.count)
+            ).scalar_one()
+            db.commit()
+        return count
+
+
 class RateLimiter:
     """Fixed one-minute windows per (rule, client IP). Rules match by path prefix; first match wins."""
 
-    # ponytail: in-memory, per process; move buckets to Redis if the API runs as several workers.
-    def __init__(self):
-        self.buckets: dict[tuple[str, str], tuple[int, int]] = {}
+    def __init__(self, store=None):
+        self.store = store or (MemoryStore() if settings.rate_limit_store == "memory" else DatabaseStore())
 
     def rules(self) -> list[tuple[str, int]]:
         return [
@@ -44,20 +82,13 @@ class RateLimiter:
         for prefix, limit in self.rules():
             if path.startswith(prefix):
                 window = int(now // 60)
-                key = (prefix, ip)
-                start, count = self.buckets.get(key, (window, 0))
-                if start != window:
-                    start, count = window, 0
-                if count >= limit:
-                    return max(1, math.ceil((window + 1) * 60 - now))
-                self.buckets[key] = (start, count + 1)
-                if len(self.buckets) > 50_000:  # drop stale windows so memory stays bounded
-                    self.buckets = {k: v for k, v in self.buckets.items() if v[0] == window}
-                return None
+                try:
+                    count = self.store.hit(f"{prefix}|{ip}"[:200], window)
+                except Exception:  # noqa: BLE001 - a broken counter store must not take the API down
+                    log.warning("rate-limit store unavailable; allowing request", exc_info=True)
+                    return None
+                return max(1, math.ceil((window + 1) * 60 - now)) if count > limit else None
         return None
-
-    def reset(self) -> None:
-        self.buckets.clear()
 
 
 limiter = RateLimiter()
@@ -69,7 +100,7 @@ class RateLimitMiddleware:
 
     async def __call__(self, scope, receive, send):
         if scope["type"] == "http" and settings.rate_limit_enabled:
-            retry = limiter.check(scope["path"], client_ip(scope), time.time())
+            retry = await run_in_threadpool(limiter.check, scope["path"], client_ip(scope), time.time())
             if retry is not None:
                 response = JSONResponse({"detail": "Too many requests; slow down."}, status_code=429,
                                         headers={"Retry-After": str(retry)})

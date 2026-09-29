@@ -4,7 +4,7 @@ from fastapi import APIRouter, HTTPException, Query, Response, status
 from sqlalchemy import func, select
 
 from app import checks, notify, reports
-from app.auth import CIRepository, CurrentUser
+from app.auth import CICallerDep, CurrentUser
 from app.db import DB
 from app.engine import DecisionDoc
 from app.audit import audit
@@ -30,13 +30,15 @@ router = APIRouter(prefix="/api", tags=["scans"])
         413: {"description": "Upload larger than MAX_UPLOAD_BYTES"},
     },
 )
-def upload_results(payload: UploadPayload, repo: CIRepository, db: DB, response: Response):
-    """CI upload (auth: `Bearer cst_...` per-repository token). Idempotent on repository + commit_sha + scan_type.
+def upload_results(payload: UploadPayload, caller: CICallerDep, db: DB, response: Response):
+    """CI upload. Auth: a GitHub Actions OIDC token from the repository's CommitShield workflow on its default
+    branch (preferred), or a per-repository CI token `Bearer cst_...`. Idempotent on repository + commit_sha + scan_type.
 
     Raw scanner JSON is normalized, deduplicated and redacted here, then judged by the repository's
     current policy. Missing, failed or malformed scanner output fails closed on protected branches.
     The decision is then published as the \"CommitShield\" check run on the commit (GitHub App)."""
-    scan, decision, count, created = ingest(db, repo, payload)
+    repo = caller.repo
+    scan, decision, count, created = ingest(db, repo, payload, auth=caller.method, run=caller.run)
     if not created:
         response.status_code = status.HTTP_200_OK
     # Also on replays: a CI re-run then repairs a check run whose first publish failed.

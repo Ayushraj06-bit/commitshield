@@ -4,7 +4,7 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
-from app.normalize.schema import NormalizedFinding, Severity, clean_path, fingerprint, snippet_from
+from app.normalize.schema import NormalizedFinding, Severity, clean_path, fingerprint, snippet_from, track_key
 
 TOOL = "semgrep"
 LOCAL_RULE_NAMESPACE = "commitshield."  # every rule in scanners/semgrep/ has an ID starting with this
@@ -59,11 +59,14 @@ def parse(data: bytes, repo: str) -> list[NormalizedFinding]:
         confidence = str(r.extra.metadata.get("confidence", "")).lower()
         refs = r.extra.metadata.get("references")
         ref = refs[0] if isinstance(refs, list) and refs else refs if isinstance(refs, str) else None
+        snippet = snippet_from(r.extra.commitshield_context)
+        fp = fingerprint(TOOL, r.check_id, repo, path, r.start.line)
         link = next((u for u in (r.extra.metadata.get("source"), ref) if isinstance(u, str) and u.startswith("https://")),
                     None)
         findings.append(
             NormalizedFinding(
-                fingerprint=fingerprint(TOOL, r.check_id, repo, path, r.start.line),
+                fingerprint=fp,
+                track_key=track_key(TOOL, r.check_id, repo, path, r.start.line, snippet, fp),
                 tool=TOOL,
                 rule_id=r.check_id,
                 severity=SEVERITY.get(r.extra.severity.upper(), Severity.UNKNOWN),
@@ -82,7 +85,7 @@ def parse(data: bytes, repo: str) -> list[NormalizedFinding]:
                 )
                 or None,
                 reference_url=link[:500] if link else None,
-                snippet=snippet_from(r.extra.commitshield_context),
+                snippet=snippet,
                 source_ids=[f"{r.check_id}@{path}:{r.start.line}:{r.start.col}"],
             )
         )
