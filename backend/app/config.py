@@ -1,10 +1,13 @@
 from typing import Literal
 
 from pydantic import Field, SecretStr, field_validator
-from pydantic_settings import BaseSettings
+from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
+    # A bad value must not be printed in the startup error: these fields hold secrets.
+    model_config = SettingsConfigDict(hide_input_in_errors=True)
+
     database_url: str
     cors_origins: list[str] = ["http://localhost:5173"]
     log_level: str = "INFO"
