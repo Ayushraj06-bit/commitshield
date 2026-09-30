@@ -2,7 +2,7 @@ import json
 from typing import Annotated
 
 import yaml
-from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from fastapi.exceptions import RequestValidationError
 from pydantic import ValidationError
 from sqlalchemy import select
@@ -17,6 +17,7 @@ from app.policy import DEFAULT_TEMPLATE, MAX_POLICY_BYTES, PolicyDocument, parse
 from app.queries import PageParams, get_or_404, latest_scans, paginate, scan_fields
 from app.schemas import (
     CITokenOut,
+    Outcome,
     Page,
     PolicyOut,
     PolicySummary,
@@ -27,6 +28,7 @@ from app.schemas import (
     RepositoryOut,
     RepositorySettings,
     ScanOut,
+    ScanType,
 )
 
 YAML_TYPES = {"application/yaml", "application/x-yaml", "text/yaml"}
@@ -42,11 +44,14 @@ def _repository_out(repo: Repository, **latest) -> RepositoryOut:
 
 
 @router.get("", response_model=Page[RepositoryOut])
-def list_repositories(db: DB, user: CurrentUser, params: PageParams):
+def list_repositories(db: DB, user: CurrentUser, params: PageParams,
+                      q: Annotated[str | None, Query(max_length=255, description="Name contains (any case)")] = None):
     latest = latest_scans()
     stmt = (select(Repository, latest.c.scan_id, latest.c.outcome, latest.c.risk_score, latest.c.started_at)
             .outerjoin(latest, latest.c.repository_id == Repository.id)
             .order_by(Repository.full_name))
+    if q:
+        stmt = stmt.where(Repository.full_name.icontains(q, autoescape=True))
     return paginate(db, stmt, params, lambda r: _repository_out(
         r.Repository, latest_scan_id=r.scan_id, latest_outcome=r.outcome,
         latest_risk_score=r.risk_score, latest_scan_at=r.started_at))
@@ -90,12 +95,19 @@ def rotate_ci_token(repository_id: int, db: DB, admin: Admin, response: Response
 
 
 @router.get("/{repository_id}/scans", response_model=Page[ScanOut])
-def list_scans(repository_id: int, db: DB, user: CurrentUser, params: PageParams):
+def list_scans(repository_id: int, db: DB, user: CurrentUser, params: PageParams,
+               scan_type: ScanType | None = None, outcome: Outcome | None = None,
+               pr_number: Annotated[int | None, Query(ge=1)] = None,
+               branch: Annotated[str | None, Query(max_length=255)] = None):
     get_or_404(db, Repository, repository_id)
     stmt = (select(Scan, Decision.outcome, Decision.risk_score)
             .outerjoin(Decision, Decision.scan_id == Scan.id)
             .where(Scan.repository_id == repository_id)
             .order_by(Scan.started_at.desc(), Scan.id.desc()))
+    for column, value in ((Scan.scan_type, scan_type), (Decision.outcome, outcome), (Scan.pr_number, pr_number),
+                          (Scan.branch, branch)):
+        if value is not None:
+            stmt = stmt.where(column == value)
     return paginate(db, stmt, params, lambda r: ScanOut(**scan_fields(r.Scan), outcome=r.outcome,
                                                         risk_score=r.risk_score))
 

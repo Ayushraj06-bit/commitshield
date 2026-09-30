@@ -62,9 +62,13 @@ def load(db: Session, exception_id: int) -> ExceptionOut:
     return exception_out(*row)
 
 
-def latest_for(db: Session, repository_id: int, fingerprint: str) -> ExceptionOut | None:
-    row = db.execute(_with_names().where(PolicyException.repository_id == repository_id,
-                                         PolicyException.fingerprint == fingerprint)
+def latest_for(db: Session, repository_id: int, fingerprint: str, track_key: str | None) -> ExceptionOut | None:
+    """The newest exception for this finding, matched like the policy engine does: same fingerprint, or same
+    tracking key (the finding's code moved since the exception was requested)."""
+    match = PolicyException.fingerprint == fingerprint
+    if track_key:
+        match = or_(match, PolicyException.track_key == track_key)
+    row = db.execute(_with_names().where(PolicyException.repository_id == repository_id, match)
                      .order_by(PolicyException.id.desc()).limit(1)).first()
     return exception_out(*row) if row else None
 

@@ -15,7 +15,7 @@ AUTH = {
     ("get", "/api/auth/github/login"): "none",
     ("get", "/api/auth/github/callback"): "OAuth state cookie",
     ("post", "/api/webhooks/github"): "HMAC `X-Hub-Signature-256`",
-    ("post", "/api/scans/results"): "CI token `Bearer cst_…`",
+    ("post", "/api/scans/results"): "GitHub OIDC token (or CI token `Bearer cst_…`)",
 }
 ROLE_HINTS = {  # from the route dependencies (tests/test_security.py enforces these)
     "admin": ["/api/users", "/ci-token", "/settings", "/retention/run", ("post", "/api/repositories")],

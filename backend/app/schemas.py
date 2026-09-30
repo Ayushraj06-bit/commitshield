@@ -113,7 +113,7 @@ class RepositoryOut(BaseModel):
 
 class CITokenOut(BaseModel):
     repository_id: int
-    token: str = Field(description="Shown once. Store it as the COMMITSHIELD_TOKEN repo secret.")
+    token: str = Field(description="Shown once. For local uploads (COMMITSHIELD_TOKEN); CI uses GitHub OIDC.")
 
 
 class PolicyOut(BaseModel):

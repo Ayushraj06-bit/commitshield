@@ -10,7 +10,7 @@ from types import SimpleNamespace
 
 import jwt
 import pytest
-from conftest import REPO, SAMPLES
+from conftest import REPO, SAMPLES, auth_headers
 from cryptography.hazmat.primitives.asymmetric import rsa
 from sqlalchemy import select
 from sqlalchemy.orm import sessionmaker
@@ -156,6 +156,9 @@ def test_first_seen_and_exceptions_follow_moved_code(client, ci, upload_payload,
     assert moved.first_seen == original.first_seen
     assert moved.status == "excepted"
     assert any(r["rule"] == "exceptions" for r in second["decision"]["decision_reasons"])
+    # The finding drawer shows the exception that waived the moved finding.
+    detail = client.get(f"/api/findings/{moved.id}", headers=auth_headers(make_user())).json()
+    assert detail["exception"] is not None and detail["exception"]["state"] == "active"
 
 
 # --- shared rate-limit store ------------------------------------------------------------------
@@ -189,6 +192,8 @@ def test_scanner_commands_ignore_suppressions_from_the_scanned_repo(tmp_path):
     assert "--disable-nosem" in semgrep and "--no-rewrite-rule-ids" in semgrep
     assert any(a.startswith("--x-semgrepignore-filename=.commitshield-no-ignore-") for a in semgrep)
     assert not any(a.startswith("p/") for a in semgrep)  # no unpinned registry packs by default
+    # Nothing in the PR checkout is excluded: an excluded dir (e.g. any ".commitshield/") is a hiding place.
+    assert not any(a.startswith("--exclude") for a in semgrep)
     gitleaks, cwd = run_scanners._command("gitleaks", run_scanners.SCANNERS["gitleaks"], tmp_path, native=True)
     assert "--ignore-gitleaks-allow" in gitleaks and str(tmp_path) in gitleaks
     assert gitleaks[gitleaks.index("--config") + 1].endswith("gitleaks.toml")

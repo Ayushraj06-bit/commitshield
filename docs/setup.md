@@ -38,7 +38,7 @@ On Windows, keep the repo's LF line endings (`.gitattributes` enforces them); do
 
 ```sh
 docker compose up -d --build
-docker compose ps          # postgres (healthy), backend, retention, frontend: all "running"
+docker compose ps          # postgres, backend and frontend "(healthy)"; retention "running"
 ```
 
 - API: <http://localhost:8000/api/health> → `{"status":"ok","database":"ok"}`; docs at <http://localhost:8000/docs>
@@ -107,7 +107,7 @@ Follow [github-app-setup.md](github-app-setup.md), then [branch-protection.md](b
 | Symptom | Fix |
 |---|---|
 | `POSTGRES_PASSWORD ... copy .env.example to .env` | You skipped step 2. |
-| Backend restarts with `jwt_secret ... at least 32 characters` | Set `JWT_SECRET` in `.env`. |
+| Backend restarts with `jwt_secret ... at least 32 characters` or `still the .env.example placeholder` | Generate a real `JWT_SECRET` (step 2) and put it in `.env`. |
 | Dashboard shows "Couldn't load this / 401" | Your session expired (8 h). Sign in again. |
 | Port already in use | Stop the other service, or change the left side of `ports:` in `docker-compose.yml`. |
 | Hot reload doesn't pick up edits on Windows | Polling is already on; save again, or `docker compose restart backend`. |

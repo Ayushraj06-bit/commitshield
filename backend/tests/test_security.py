@@ -147,14 +147,16 @@ def test_runner_never_reads_outside_the_checkout(tmp_path):
 
 
 @pytest.mark.parametrize("bad", ["--output=/tmp/x", "main..--exec=id", "a b..c", "main;id..x", "..main", "main.."])
-def test_runner_rejects_suspicious_git_ranges(bad):
-    with pytest.raises(ValueError):
-        run_scanners._command("gitleaks", run_scanners.SCANNERS["gitleaks"], Path("/r"), native=True, git_range=bad)
+def test_runner_rejects_suspicious_git_ranges(bad, tmp_path):
+    (tmp_path / ".git").mkdir()
+    with pytest.raises(ValueError, match="suspicious git range"):
+        run_scanners._command("gitleaks", run_scanners.SCANNERS["gitleaks"], tmp_path, native=True, git_range=bad)
 
 
-def test_runner_accepts_sha_and_ref_ranges():
+def test_runner_accepts_sha_and_ref_ranges(tmp_path):
+    (tmp_path / ".git").mkdir()
     for good in ("a1b2c3d..e4f5a6b", "main..feature/x", "origin/main..HEAD", "main..vulnerable-demo"):
-        cmd, _ = run_scanners._command("gitleaks", run_scanners.SCANNERS["gitleaks"], Path("/r"), native=True, git_range=good)
+        cmd, _ = run_scanners._command("gitleaks", run_scanners.SCANNERS["gitleaks"], tmp_path, native=True, git_range=good)
         assert good in cmd
 
 
@@ -175,8 +177,45 @@ def test_scanner_timeout_marks_the_scanner_failed(monkeypatch, tmp_path):
     assert "duration_s" in status
 
 
+def test_hung_version_probe_marks_the_scanner_failed_instead_of_crashing(monkeypatch, tmp_path):
+    def hang(*args, **kwargs):
+        raise subprocess.TimeoutExpired(cmd="semgrep --version", timeout=60)
+
+    monkeypatch.setattr(run_scanners.subprocess, "run", hang)
+    status, output = run_scanners.run("semgrep", run_scanners.SCANNERS["semgrep"], tmp_path, native=True)
+    assert (status["status"], output) == ("failed", None)
+    # The probe must not phone home (semgrep.dev) either: that is what hung on an egress-restricted runner.
+    assert "--disable-version-check" in run_scanners.SCANNERS["semgrep"]["version_args"]
+
+
 def test_malformed_scanner_json_marks_the_scanner_failed(monkeypatch, tmp_path):
     monkeypatch.setattr(run_scanners.subprocess, "run",
                         lambda *a, **k: subprocess.CompletedProcess(a, 0, stdout=b"not json {", stderr=b""))
     status, output = run_scanners.run("gitleaks", run_scanners.SCANNERS["gitleaks"], tmp_path, native=False)
     assert status["status"] == "failed" and output is None
+
+
+def test_startup_refuses_the_example_jwt_secret():
+    """The .env.example placeholder is 45 chars, so a length check alone let the API start with a publicly
+    known signing key: anyone could forge an admin session (the demo exposes the API through a tunnel)."""
+    from pydantic import ValidationError
+
+    from app.config import Settings
+
+    example = Path(__file__).parents[2] / ".env.example"  # not mounted inside the compose container
+    placeholder = next((line.split("=", 1)[1] for line in example.read_text().splitlines()
+                        if line.startswith("JWT_SECRET=")), None) if example.exists() else None
+    placeholder = placeholder or "replace-me-with-at-least-32-random-characters"
+    with pytest.raises(ValidationError, match="placeholder"):
+        Settings(database_url="postgresql+psycopg://x@localhost/x", jwt_secret=placeholder)
+    assert Settings(database_url="postgresql+psycopg://x@localhost/x", jwt_secret="k" * 48).jwt_secret
+
+
+def test_settings_errors_never_echo_the_secret_value():
+    from pydantic import ValidationError
+
+    from app.config import Settings
+
+    with pytest.raises(ValidationError) as exc:
+        Settings(database_url="postgresql+psycopg://x@localhost/x", jwt_secret="real-but-too-short-XYZ")
+    assert "real-but-too-short-XYZ" not in str(exc.value)

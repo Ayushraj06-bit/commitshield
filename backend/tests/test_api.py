@@ -223,6 +223,44 @@ def test_dashboard_summary(client, ci, make_user, upload_payload):
     assert summary["top_risky_repos"][0]["full_name"] == REPO
 
 
+def test_severity_trend_counts_every_finding_row(client, ci, make_user, upload_payload, db):
+    """The trend equals a direct count of finding rows per day and severity (excepted findings included)."""
+    from sqlalchemy import func, select
+
+    from app.models import Finding, Scan
+
+    headers = auth_headers(make_user())
+    for i, variant in enumerate(["vulnerable-demo", "baseline", "vulnerable-demo"]):
+        client.post("/api/scans/results", json=upload_payload(variant, commit_sha=f"{i + 1:040x}"), headers=ci.headers)
+    fid = db.scalar(select(Finding.id).where(Finding.severity == "medium").limit(1))
+    db.execute(Finding.__table__.update().where(Finding.id == fid).values(status="excepted"))
+    expected = {sev: n for sev, n in db.execute(select(Finding.severity, func.count()).join(Scan)
+                                                .where(Scan.status != "superseded").group_by(Finding.severity))}
+    today = client.get("/api/dashboard/summary", headers=headers).json()["severity_trend"][-1]["counts"]
+    assert {k: v for k, v in today.items() if v} == expected
+
+
+def test_dashboard_summary_is_cached_until_a_new_scan_arrives(client, ci, make_user, upload_payload, engine):
+    from sqlalchemy import event
+
+    headers = auth_headers(make_user())
+    client.post("/api/scans/results", json=upload_payload(), headers=ci.headers)
+    first = client.get("/api/dashboard/summary", headers=headers).json()
+    statements = []
+    def listener(*args):
+        statements.append(args[2])
+
+    event.listen(engine, "before_cursor_execute", listener)
+    try:
+        assert client.get("/api/dashboard/summary", headers=headers).json() == first
+        cached_queries = len(statements)
+    finally:
+        event.remove(engine, "before_cursor_execute", listener)
+    assert cached_queries <= 4  # session user + freshness key, not the ~10 summary queries
+    client.post("/api/scans/results", json=upload_payload("baseline", commit_sha="c" * 40), headers=ci.headers)
+    assert client.get("/api/dashboard/summary", headers=headers).json()["totals"]["scans"] == 2  # not stale
+
+
 # --- GitHub OAuth -------------------------------------------------------------
 
 

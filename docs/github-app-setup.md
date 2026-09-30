@@ -84,10 +84,11 @@ keep Pull requests at Read-only, if you don't want comments.
   If GitHub push protection flags `config.py`, choose "It's used in tests". The token is fake.
 - [ ] App page → **Install App** → your account → **Only select repositories** → `commitshield-demo` → **Install**.
   The `installation` webhook registers the repository in CommitShield automatically.
-- [ ] Issue its CI token: `docker compose exec backend python -m app.cli ci-token <you>/commitshield-demo`
-- [ ] Demo repo → **Settings** → **Secrets and variables** → **Actions**:
-  - **Secrets** → `COMMITSHIELD_TOKEN` = the `cst_...` token
-  - **Variables** → `COMMITSHIELD_API_URL` = `API_URL` (no trailing slash)
+- [ ] Demo repo → **Settings** → **Secrets and variables** → **Actions** → **Variables** →
+  `COMMITSHIELD_API_URL` = `API_URL` (no trailing slash). **No secret is needed:** the `decide` job proves where
+  it runs with a short-lived GitHub OIDC token, and the API accepts only tokens from
+  `.github/workflows/commitshield.yml` on the repository's default branch. (A `cst_...` CI token from
+  `python -m app.cli ci-token` still works for local tools; set `ALLOW_CI_TOKENS=false` to refuse them.)
 - [ ] Demo repo → **Settings** → **Actions** → **General** → Workflow permissions: **Read repository contents** (the workflow asks for nothing more)
 - [ ] Edit `.github/CODEOWNERS` in the demo repo, replacing `@your-github-handle` with yours, and enable "Require review from Code Owners" in the ruleset
 
@@ -110,7 +111,7 @@ keep Pull requests at Read-only, if you don't want comments.
 
 | Symptom | Cause |
 |---|---|
-| Check stays *queued* | The `decide` job failed. Read its log: wrong `COMMITSHIELD_API_URL`, tunnel down, or missing token. PRs from forks never get secrets, so they stay blocked by design. |
+| Check stays *queued* | The `decide` job failed. Read its log: wrong `COMMITSHIELD_API_URL` or tunnel down; `403 Repository is not registered` = install the App on the repo first; `403 Uploads must come from ...` = the workflow isn't `.github/workflows/commitshield.yml` on the default branch. Fork PRs work too (`pull_request_target` + OIDC needs no secret). |
 | No check at all | App not installed on the repo, webhook failing (see Recent Deliveries), or `GITHUB_APP_*` not set. The upload response's `check_run` field says which. |
 | Webhook shows 401 | `GITHUB_WEBHOOK_SECRET` differs from the App's webhook secret. |
 | Webhook shows 502 | A GitHub API call failed. Click **Redeliver**; failed deliveries are retried, successful ones are ignored as duplicates. |

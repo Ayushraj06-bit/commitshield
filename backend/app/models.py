@@ -199,6 +199,10 @@ class AuditEvent(Base):
     """Append-only: a DB trigger (see migration 0001) rejects UPDATE, DELETE and TRUNCATE."""
 
     __tablename__ = "audit_events"
+    # For the audit page filters; event_type supports prefix matches (LIKE 'exception.%').
+    __table_args__ = (Index("ix_audit_events_object", "object_type", "object_id"),
+                      Index("ix_audit_events_actor_id", "actor_id"),
+                      Index("ix_audit_events_event_type", "event_type", postgresql_ops={"event_type": "text_pattern_ops"}))
     id: Mapped[int] = mapped_column(primary_key=True)
     actor_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))  # NULL = system
     event_type: Mapped[str] = mapped_column(String(100))

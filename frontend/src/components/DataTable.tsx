@@ -24,7 +24,8 @@ export function DataTable<T>({ columns, rows, rowKey, onRowClick, caption, page 
   const pages = page ? Math.max(1, Math.ceil(page.total / page.pageSize)) : 1;
   return (
     <div>
-      <div className="overflow-x-auto">
+      {/* Focusable so keyboard users can scroll a table that is wider than a phone screen. */}
+      <div className="overflow-x-auto" tabIndex={0} role="region" aria-label={caption}>
         <table className="w-full min-w-[36rem] text-left text-sm">
           <caption className="sr-only">{caption}</caption>
           <thead>

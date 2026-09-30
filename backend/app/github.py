@@ -70,9 +70,14 @@ def _private_key() -> str:
 
 def app_jwt() -> str:
     now = int(time.time())
-    # iat backdated 60s for clock drift; GitHub caps app JWTs at 10 minutes.
-    return jwt.encode({"iat": now - 60, "exp": now + 540, "iss": settings.github_app_id}, _private_key(),
-                      algorithm="RS256")
+    try:
+        # iat backdated 60s for clock drift; GitHub caps app JWTs at 10 minutes.
+        return jwt.encode({"iat": now - 60, "exp": now + 540, "iss": settings.github_app_id}, _private_key(),
+                          algorithm="RS256")
+    except (OSError, ValueError, jwt.PyJWTError) as exc:  # missing/unreadable file, not an RSA PEM key
+        # A GitHubError like any other GitHub failure, so uploads still succeed and webhooks stay retryable.
+        raise GitHubError(f"GitHub App private key is unusable ({type(exc).__name__}); "
+                          "check GITHUB_APP_PRIVATE_KEY_PATH") from None
 
 
 # ponytail: per-process token cache; move to Redis/DB if the API runs several workers that hammer GitHub.
