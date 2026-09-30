@@ -51,6 +51,14 @@ def db(engine):
 
 
 @pytest.fixture(autouse=True)
+def fresh_dashboard_cache():
+    from app.routes import dashboard
+
+    dashboard._cache.update(key=None, at=0.0, value=None)  # each test's rolled-back data must not leak via the cache
+    yield
+
+
+@pytest.fixture(autouse=True)
 def fresh_rate_limits():
     from app.security import MemoryStore, limiter
 
