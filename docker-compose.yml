@@ -13,7 +13,9 @@ services:
       retries: 20
 
   backend:
-    build: ./backend
+    # The `dev` target adds the test tools; `docker build ./backend` alone gives the lean production image.
+    build: { context: ./backend, target: dev }
+    image: commitshield-backend:dev
     env_file: .env
     environment:
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-commitshield}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-commitshield}
@@ -27,7 +29,8 @@ services:
 
   # Data retention: applies each repository's retention period once a day (audit events are never purged).
   retention:
-    build: ./backend
+    image: commitshield-backend:dev  # the image the backend service builds (not built twice)
+    pull_policy: never
     env_file: .env
     environment:
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-commitshield}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-commitshield}
