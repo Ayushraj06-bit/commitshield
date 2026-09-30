@@ -4,7 +4,7 @@
 **Scope:** the whole repository at `157d717` (the last commit before the audit), checked against the project brief
 and the 10 phase specs. `PROJECT_CONTEXT.md` **does not exist** in the repository, so the reference is the brief from
 the project chat and `docs/definition-of-done.md`.
-**Result:** 29 commits on `claude/adoring-lamport-ihol1k` (23 `fix`/`perf`, 2 test-only, 4 for this report), one fix
+**Result:** 30 commits on `claude/adoring-lamport-ihol1k` (24 `fix`/`perf`, 2 test-only, 4 for this report), one fix
 per commit, related tests re-run after each. Nothing security-relevant was weakened; the one schema change is
 migration `0008`; no route was renamed or removed.
 
