@@ -247,7 +247,9 @@ def test_dashboard_summary_is_cached_until_a_new_scan_arrives(client, ci, make_u
     client.post("/api/scans/results", json=upload_payload(), headers=ci.headers)
     first = client.get("/api/dashboard/summary", headers=headers).json()
     statements = []
-    listener = lambda *args: statements.append(args[2])  # noqa: E731
+    def listener(*args):
+        statements.append(args[2])
+
     event.listen(engine, "before_cursor_execute", listener)
     try:
         assert client.get("/api/dashboard/summary", headers=headers).json() == first
