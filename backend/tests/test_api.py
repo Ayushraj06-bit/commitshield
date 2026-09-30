@@ -240,6 +240,25 @@ def test_severity_trend_counts_every_finding_row(client, ci, make_user, upload_p
     assert {k: v for k, v in today.items() if v} == expected
 
 
+def test_dashboard_summary_is_cached_until_a_new_scan_arrives(client, ci, make_user, upload_payload, engine):
+    from sqlalchemy import event
+
+    headers = auth_headers(make_user())
+    client.post("/api/scans/results", json=upload_payload(), headers=ci.headers)
+    first = client.get("/api/dashboard/summary", headers=headers).json()
+    statements = []
+    listener = lambda *args: statements.append(args[2])  # noqa: E731
+    event.listen(engine, "before_cursor_execute", listener)
+    try:
+        assert client.get("/api/dashboard/summary", headers=headers).json() == first
+        cached_queries = len(statements)
+    finally:
+        event.remove(engine, "before_cursor_execute", listener)
+    assert cached_queries <= 4  # session user + freshness key, not the ~10 summary queries
+    client.post("/api/scans/results", json=upload_payload("baseline", commit_sha="c" * 40), headers=ci.headers)
+    assert client.get("/api/dashboard/summary", headers=headers).json()["totals"]["scans"] == 2  # not stale
+
+
 # --- GitHub OAuth -------------------------------------------------------------
 
 

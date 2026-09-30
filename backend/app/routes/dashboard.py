@@ -1,4 +1,6 @@
-from datetime import UTC, datetime, time, timedelta
+import time
+from datetime import UTC, datetime, timedelta
+from datetime import time as clock
 
 from fastapi import APIRouter
 from sqlalchemy import Integer, cast, func, select, true
@@ -19,11 +21,31 @@ RECENT = 8
 LIVE = Scan.status != "superseded"
 
 
+CACHE_SECONDS = 30
+_cache: dict = {"key": None, "at": 0.0, "value": None}
+
+
+def _freshness_key(db) -> tuple:
+    """Changes whenever the summary can: a new scan (upload or re-run), a new repository, a new day. Two
+    index-only lookups. Retention purges are caught by the TTL."""
+    return (datetime.now(UTC).date(), db.scalar(select(func.max(Scan.id))), db.scalar(select(func.max(Repository.id))))
+
+
 @router.get("/summary", response_model=DashboardSummary)
 def summary(db: DB, user: CurrentUser):
+    """Same for every signed-in user, so one cached copy is shared until the data it depends on changes."""
+    key = _freshness_key(db)
+    if _cache["key"] == key and time.monotonic() - _cache["at"] < CACHE_SECONDS:
+        return _cache["value"]
+    value = build_summary(db)
+    _cache.update(key=key, at=time.monotonic(), value=value)
+    return value
+
+
+def build_summary(db) -> DashboardSummary:
     today = datetime.now(UTC).date()
     first_day = today - timedelta(days=DAYS - 1)
-    since = datetime.combine(first_day, time.min, UTC)
+    since = datetime.combine(first_day, clock.min, UTC)
     latest = latest_scans()
 
     def count(stmt) -> int:
