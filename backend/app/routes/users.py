@@ -6,14 +6,17 @@ from app.auth import Admin
 from app.db import DB
 from app.models import User
 from app.queries import PageParams, get_or_404, paginate
-from app.schemas import Page, RoleUpdate, UserOut
+from app.schemas import Page, Role, RoleUpdate, UserOut
 
 router = APIRouter(prefix="/api/users", tags=["users"])
 
 
 @router.get("", response_model=Page[UserOut])
-def list_users(db: DB, admin: Admin, params: PageParams):
-    return paginate(db, select(User).order_by(User.id), params, lambda r: UserOut.model_validate(r.User))
+def list_users(db: DB, admin: Admin, params: PageParams, role: Role | None = None):
+    stmt = select(User).order_by(User.id)
+    if role:
+        stmt = stmt.where(User.role == role)
+    return paginate(db, stmt, params, lambda r: UserOut.model_validate(r.User))
 
 
 @router.patch("/{user_id}/role", response_model=UserOut)
