@@ -209,9 +209,9 @@ def test_reasons_follow_the_documented_precedence():
     from app import engine
 
     severities = ["info", "low", "medium", "high", "critical"]
-    findings = [dict(id=i, fingerprint=f"{i:064x}", source_tool="semgrep", rule_id="r", severity=sev)
+    findings = [{"id": i, "fingerprint": f"{i:064x}", "source_tool": "semgrep", "rule_id": "r", "severity": sev}
                 for i, sev in enumerate(severities, start=1)]
-    findings.append(dict(id=9, fingerprint=f"{9:064x}", source_tool="gitleaks", rule_id="k", severity="critical"))
+    findings.append({"id": 9, "fingerprint": f"{9:064x}", "source_tool": "gitleaks", "rule_id": "k", "severity": "critical"})
     doc = engine.run(engine.EngineInput(
         scan_id=1, repository_id=1, repository="acme/demo", commit_sha="a" * 40, target_branch="main",
         findings=findings, scanner_statuses=[engine.ScannerStatus(tool="semgrep", status="failed")],
