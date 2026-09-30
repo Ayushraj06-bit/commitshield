@@ -38,7 +38,7 @@ On Windows, keep the repo's LF line endings (`.gitattributes` enforces them); do
 
 ```sh
 docker compose up -d --build
-docker compose ps          # postgres (healthy), backend, retention, frontend: all "running"
+docker compose ps          # postgres, backend and frontend "(healthy)"; retention "running"
 ```
 
 - API: <http://localhost:8000/api/health> → `{"status":"ok","database":"ok"}`; docs at <http://localhost:8000/docs>
