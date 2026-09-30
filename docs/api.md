@@ -92,6 +92,7 @@ Redirects to GitHub. Only public profile data is requested (no OAuth scopes).
 
 | Parameter | In | Type | Required | Notes |
 |---|---|---|---|---|
+| `q` | query | string | null |  | Name contains (any case) |
 | `page` | query | integer |  |  |
 | `page_size` | query | integer |  |  |
 
@@ -138,6 +139,10 @@ Issue a new CI upload token (the old one stops working). Only its SHA-256 is sto
 | Parameter | In | Type | Required | Notes |
 |---|---|---|---|---|
 | `repository_id` | path | integer | yes |  |
+| `scan_type` | query | string | null |  |  |
+| `outcome` | query | string | null |  |  |
+| `pr_number` | query | integer | null |  |  |
+| `branch` | query | string | null |  |  |
 | `page` | query | integer |  |  |
 | `page_size` | query | integer |  |  |
 
@@ -391,6 +396,8 @@ Reviewers can revoke any exception; the requester can withdraw their own.
 
 **Auth:** session
 
+Same for every signed-in user, so one cached copy is shared until the data it depends on changes.
+
 **Responses:** `200` DashboardSummary Successful Response
 
 ## System
@@ -441,6 +448,7 @@ Audit events are never deleted.
 
 | Parameter | In | Type | Required | Notes |
 |---|---|---|---|---|
+| `role` | query | string | null |  |  |
 | `page` | query | integer |  |  |
 | `page_size` | query | integer |  |  |
 

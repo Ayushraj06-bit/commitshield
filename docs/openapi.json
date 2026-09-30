@@ -161,6 +161,25 @@
         ],
         "parameters": [
           {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 255
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Name contains (any case)",
+              "title": "Q"
+            },
+            "description": "Name contains (any case)"
+          },
+          {
             "name": "page",
             "in": "query",
             "required": false,
@@ -379,6 +398,82 @@
             "schema": {
               "type": "integer",
               "title": "Repository Id"
+            }
+          },
+          {
+            "name": "scan_type",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "pull_request",
+                    "push",
+                    "manual"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Scan Type"
+            }
+          },
+          {
+            "name": "outcome",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "PASS",
+                    "WARN",
+                    "BLOCK"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Outcome"
+            }
+          },
+          {
+            "name": "pr_number",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Pr Number"
+            }
+          },
+          {
+            "name": "branch",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 255
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Branch"
             }
           },
           {
@@ -1472,6 +1567,7 @@
           "dashboard"
         ],
         "summary": "Summary",
+        "description": "Same for every signed-in user, so one cached copy is shared until the data it depends on changes.",
         "operationId": "summary_api_dashboard_summary_get",
         "responses": {
           "200": {
@@ -1700,6 +1796,28 @@
           }
         ],
         "parameters": [
+          {
+            "name": "role",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "admin",
+                    "maintainer",
+                    "reviewer",
+                    "developer"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Role"
+            }
+          },
           {
             "name": "page",
             "in": "query",

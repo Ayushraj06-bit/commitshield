@@ -122,3 +122,29 @@ def test_every_error_has_the_same_json_shape(client, caplog):
     for r in responses:
         assert r.headers["content-type"] == "application/json" and isinstance(r.json()["detail"], str)
     assert "hunter2" not in responses[-1].text
+
+
+def test_every_list_endpoint_filters(client, ci, upload_payload, db, make_user):
+    admin = make_user("admin")
+    headers = auth_headers(admin)
+    make_user("reviewer")
+    db.add(Repository(github_repo_id=424244, full_name="acme/other-service"))
+    db.flush()
+    client.post("/api/scans/results", json=upload_payload(), headers=ci.headers)  # PR #1, BLOCK
+    client.post("/api/scans/results", json=upload_payload("baseline", commit_sha="b" * 40, scan_type="push",
+                                                          branch="main", pr_number=None, base_branch=None),
+                headers=ci.headers)  # push to main, PASS
+
+    def get(url):
+        response = client.get(url, headers=headers)
+        assert response.status_code == 200, (url, response.text)
+        return response.json()
+
+    scans = f"/api/repositories/{ci.repo.id}/scans"
+    assert [s["scan_type"] for s in get(f"{scans}?scan_type=push")["items"]] == ["push"]
+    assert [s["outcome"] for s in get(f"{scans}?outcome=BLOCK")["items"]] == ["BLOCK"]
+    assert [s["pr_number"] for s in get(f"{scans}?pr_number=1")["items"]] == [1]
+    assert [s["branch"] for s in get(f"{scans}?branch=main")["items"]] == ["main"]
+    assert [r["full_name"] for r in get("/api/repositories?q=OTHER")["items"]] == ["acme/other-service"]
+    assert {u["role"] for u in get("/api/users?role=reviewer")["items"]} == {"reviewer"}
+    assert client.get(f"{scans}?outcome=MAYBE", headers=headers).status_code == 422
