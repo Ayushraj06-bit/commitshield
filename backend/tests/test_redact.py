@@ -1,3 +1,4 @@
+import json
 import logging
 import sys
 
@@ -48,3 +49,24 @@ def test_log_records_are_redacted_including_args_and_tracebacks():
     line = JsonFormatter().format(record)
     assert GH_TOKEN not in line
     assert "ghp_****" in line
+
+
+def test_configured_logging_masks_secrets_from_every_logger(capsys):
+    """End to end through setup_logging(): uvicorn's access/error loggers and app loggers all pass the filter."""
+    from app.logging_setup import setup_logging
+
+    root = logging.getLogger()
+    saved = root.handlers[:], root.level
+    try:
+        setup_logging("INFO")
+        logging.getLogger("uvicorn.access").info('%s - "GET /api/x?token=%s HTTP/1.1" 200', "10.0.0.1", GH_TOKEN)
+        logging.getLogger("uvicorn.error").error("upstream said: Authorization: Bearer %s", GH_TOKEN)
+        try:
+            raise RuntimeError(f"db url postgresql://app:{GH_TOKEN}@db/x")
+        except RuntimeError:
+            logging.getLogger("commitshield").exception("request failed")
+    finally:
+        root.handlers[:], root.level = saved
+    lines = [json.loads(line) for line in capsys.readouterr().err.splitlines() if line.startswith("{")]
+    assert len(lines) == 3 and all(GH_TOKEN not in json.dumps(entry) for entry in lines)
+    assert "ghp_****" in lines[0]["msg"] and "Bearer ghp_****" in lines[1]["msg"] and "exc" in lines[2]

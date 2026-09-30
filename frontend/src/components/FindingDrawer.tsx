@@ -84,7 +84,7 @@ export function FindingDrawer({ findingId, onClose }: { findingId: number | null
                 ) : !f.package && <p className="mt-2 text-xs text-muted">No code snippet was captured for this finding.</p>}
               </section>
 
-              <section className="grid gap-4 sm:grid-cols-2">
+              <section className="grid gap-4 *:min-w-0 sm:grid-cols-2">
                 <div>
                   <h3 className="mb-1 text-xs font-medium uppercase tracking-wide text-muted">Rule / advisory</h3>
                   <Mono className="break-all text-xs">{f.advisory_id ?? f.rule_id}</Mono>

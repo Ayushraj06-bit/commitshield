@@ -21,7 +21,7 @@ flowchart LR
     s3 --> decide
   end
 
-  gh -- pull_request event --> actions
+  gh -- "pull_request_target event<br/>(main's workflow; PR code only read)" --> actions
   gh -- "webhook (HMAC-SHA256)" --> api
 
   subgraph backend["CommitShield backend (Docker Compose)"]
@@ -37,7 +37,7 @@ flowchart LR
     retention --> db
   end
 
-  decide -- "POST /api/scans/results<br/>Bearer cst_… (secrets masked on runner)" --> api
+  decide -- "POST /api/scans/results<br/>GitHub OIDC token (secrets masked on runner)" --> api
   notify -- "check run + comment<br/>(repo-scoped App token)" --> gh
 
   ui["React dashboard<br/>Vite · TanStack Query · Framer Motion"] -- "REST + session cookie" --> api
@@ -65,7 +65,7 @@ sequenceDiagram
     GH->>CI: run workflow
     CI->>CI: 3 parallel scanner jobs (pinned, SHA-256 verified, cached)
     CI->>CI: decide: merge artifacts, mask secrets
-    CI->>API: POST /api/scans/results (CI token)
+    CI->>API: POST /api/scans/results (GitHub OIDC token: workflow_ref = main's commitshield.yml)
   end
   API->>API: validate + size limit, normalize, dedup
   API->>DB: store scan + findings
@@ -123,7 +123,8 @@ erDiagram
   FINDINGS {
     int id PK
     int scan_id FK
-    string fingerprint
+    string fingerprint "line-based, dedup"
+    string track_key "content-based, follows moved code"
     enum source_tool
     string rule_id
     enum severity
@@ -164,6 +165,7 @@ erDiagram
   EXCEPTIONS {
     int id PK
     string fingerprint
+    string track_key
     int repository_id FK
     text reason
     string severity
@@ -190,6 +192,11 @@ erDiagram
     string event
     enum status
     int attempts
+  }
+  RATE_LIMIT_WINDOWS {
+    string key PK "rule | client IP"
+    bigint window PK "unix minute"
+    int count
   }
 ```
 

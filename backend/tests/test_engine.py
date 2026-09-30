@@ -202,3 +202,20 @@ def test_templates_load_and_hash_by_meaning_not_text():
     for doc in templates().values():
         assert PolicyDocument.model_validate(parse_yaml(doc.to_yaml())).sha256() == doc.sha256()
     assert templates()["strict"].sha256() != templates()["permissive"].sha256()
+
+
+def test_reasons_follow_the_documented_precedence():
+    """Every finding rule fires here, so the reasons list shows the order evaluate_rules() really uses."""
+    from app import engine
+
+    severities = ["info", "low", "medium", "high", "critical"]
+    findings = [{"id": i, "fingerprint": f"{i:064x}", "source_tool": "semgrep", "rule_id": "r", "severity": sev}
+                for i, sev in enumerate(severities, start=1)]
+    findings.append({"id": 9, "fingerprint": f"{9:064x}", "source_tool": "gitleaks", "rule_id": "k", "severity": "critical"})
+    doc = engine.run(engine.EngineInput(
+        scan_id=1, repository_id=1, repository="acme/demo", commit_sha="a" * 40, target_branch="main",
+        findings=findings, scanner_statuses=[engine.ScannerStatus(tool="semgrep", status="failed")],
+        policy=templates()["strict"], policy_version=0, evaluated_at=datetime(2026, 1, 1, tzinfo=UTC)))
+    judged = [r.rule for r in doc.decision_reasons if r.rule in engine.PRECEDENCE]
+    assert judged == list(engine.PRECEDENCE)
+    assert doc.decisive_rule == "scanner.completeness"  # first reason with the winning effect (BLOCK)

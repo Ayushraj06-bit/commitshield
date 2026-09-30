@@ -24,7 +24,7 @@ keeps it true. Threats and accepted risks are in [threat-model.md](threat-model.
 | Secrets at rest | ✅ | CI tokens stored as SHA-256 only; App key file gitignored and dockerignored; installation tokens scoped per call | `test_github.py::test_installation_token_is_repo_scoped...` |
 | Audit | ✅ | Every write is audited; a database trigger makes `audit_events` append-only | `test_schema.py::test_audit_events_are_append_only` |
 | Data retention | ✅ **job added** | The `retention` Compose service applies each repository's retention daily (latest scan always kept, audit never purged); also `python -m app.cli purge` and an admin endpoint | `test_workflows.py::test_retention_settings_and_purge_keep_latest_and_audit` |
-| Dependencies | ✅ | Every Python and npm dependency is pinned exactly; CI actions and scanner images/binaries are pinned by SHA/digest | `requirements.txt`, `package-lock.json`, workflows |
+| Dependencies | ✅ | Every Python and npm dependency is pinned exactly (test tools only in `requirements-dev.txt`, not in the production image); Semgrep hash-locked; CI actions and scanner images/binaries pinned by SHA/digest | `requirements.txt`, `requirements-dev.txt`, `semgrep-pin.txt`, `package-lock.json`, workflows |
 
 ## HTTPS and production configuration notes
 
@@ -56,6 +56,7 @@ real deployment:
 ## Limitations of this review
 
 - It is a self-review by the authors, with automated tests, not an independent penetration test.
-- Rate limiting is per process and per IP; it slows brute force but is not DDoS protection.
-- The remaining accepted risks (repository write access vs. the CI token, stateless sessions, unpinned
-  registry Semgrep rules) are described in [threat-model.md](threat-model.md#accepted-risks-known-limitations).
+- Rate limiting is per client IP (counters shared by all workers in PostgreSQL); it slows brute force but is not
+  DDoS protection, and clients behind one NAT share a budget.
+- The remaining accepted risks (write access to the default branch, stateless sessions, opt-in registry Semgrep
+  packs) are described in [threat-model.md](threat-model.md#accepted-risks-known-limitations).

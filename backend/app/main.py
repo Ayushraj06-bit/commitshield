@@ -25,7 +25,8 @@ app = FastAPI(
         "Risk-aware secure code integration. CI uploads raw Semgrep, Gitleaks and OSV-Scanner output; "
         "the API normalizes it, applies the repository policy and returns PASS / WARN / BLOCK with reasons.\n\n"
         "Auth: dashboard users sign in with GitHub (session cookie, or `Authorization: Bearer <session JWT>`). "
-        "CI uploads use a per-repository `Bearer cst_...` token."
+        "CI uploads authenticate with a GitHub OIDC token from the repository's CommitShield workflow on its "
+        "default branch (or, for local tools, a per-repository `Bearer cst_...` token)."
     ),
 )
 app.add_middleware(
@@ -74,6 +75,14 @@ async def validation_error(request: Request, exc: RequestValidationError):
     # FastAPI's default echoes the offending input back; uploads can contain secrets, so drop it.
     errors = [{"loc": e["loc"], "msg": e["msg"], "type": e["type"]} for e in exc.errors()[:20]]
     return JSONResponse({"detail": errors}, status.HTTP_422_UNPROCESSABLE_CONTENT)
+
+
+@app.exception_handler(Exception)
+async def unhandled_error(request: Request, exc: Exception):
+    # Starlette's default is a text/plain 500; keep the {"detail": ...} shape of every other error. The exception
+    # goes to the log (through the redaction filter), never to the client.
+    log.error("unhandled error on %s %s", request.method, request.url.path, exc_info=exc)
+    return JSONResponse({"detail": "Internal server error"}, status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
 for module in (auth, repositories, scans, exceptions, dashboard, system, users, webhooks):

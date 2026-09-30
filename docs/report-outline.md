@@ -94,21 +94,21 @@ features (not performance) as rows.
 From `docs/evaluation.md#limitations` and `docs/threat-model.md#accepted-risks-known-limitations`:
 - a small, self-made corpus
 - detection is bounded by the scanners
-- registry rules aren't pinned
-- line-based fingerprints change when code moves
-- per-repository CI token (writers can exfiltrate it)
+- opt-in registry rules are hashed per scan, not pinned
+- tracking keys follow moved code, but editing the flagged line gives the finding a new identity
+- whoever can change the default branch can change the scan workflow
 - stateless sessions
-- in-memory rate limits
+- rate limits per client IP (a shared NAT is one client)
 - single-organisation roles
 - demo on a quick tunnel
 
 ## 10. Future work (roadmap)
-1. GitHub OIDC with a reusable workflow in a protected repo, replacing the CI token.
+1. A reusable workflow in a protected repo (OIDC uploads are done; this would also protect the workflow file).
 2. SARIF import/export, so any SARIF scanner plugs in (Trivy, Checkov for IaC, CodeQL).
-3. Line-drift-tolerant fingerprints (content hash of the matched snippet plus the rule).
+3. Finding identity that also survives edits to the flagged line (tracking keys already survive moves).
 4. Repository-owned policies (`.commitshield.yml`) with maintainer approval.
 5. Per-repository permissions derived from GitHub team membership.
-6. Redis for rate limits, token cache and a job queue; horizontal API workers.
+6. A shared GitHub token cache and a job queue; horizontal API workers (rate limits are already shared).
 7. SBOM generation and licence policy.
 8. An independent benchmark evaluation (OWASP Benchmark, seeded-secret corpora, CVE-introducing commits).
 9. Merge-queue support and scheduled re-scans of main when new advisories are published.

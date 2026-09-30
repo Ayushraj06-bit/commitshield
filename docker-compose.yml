@@ -13,7 +13,9 @@ services:
       retries: 20
 
   backend:
-    build: ./backend
+    # The `dev` target adds the test tools; `docker build ./backend` alone gives the lean production image.
+    build: { context: ./backend, target: dev }
+    image: commitshield-backend:dev
     env_file: .env
     environment:
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-commitshield}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-commitshield}
@@ -24,15 +26,23 @@ services:
     depends_on:
       postgres: { condition: service_healthy }
     command: sh -c "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload"
+    healthcheck:  # healthy = migrations applied and the API answers with a working database
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      start_period: 30s
+      retries: 3
 
   # Data retention: applies each repository's retention period once a day (audit events are never purged).
   retention:
-    build: ./backend
+    image: commitshield-backend:dev  # the image the backend service builds (not built twice)
+    pull_policy: never
     env_file: .env
     environment:
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-commitshield}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-commitshield}
-    depends_on: [backend]  # backend applies migrations on start
-    command: sh -c "sleep 60; while true; do python -m app.cli purge; sleep 86400; done"
+    depends_on:
+      backend: { condition: service_healthy }  # healthy = migrations applied
+    command: sh -c "while true; do python -m app.cli purge; sleep 86400; done"
 
   frontend:
     image: node:24-alpine
@@ -44,6 +54,12 @@ services:
     volumes: [./frontend:/app, /app/node_modules]
     depends_on: [backend]
     command: sh -c "npm ci && npm run dev -- --host 0.0.0.0"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:5173/"]
+      interval: 10s
+      timeout: 5s
+      start_period: 120s  # the first start runs npm ci
+      retries: 3
 
   # Public HTTPS URL for GitHub (webhooks + CI uploads) during demos:
   #   docker compose --profile tunnel up -d tunnel && docker compose logs tunnel | grep trycloudflare.com

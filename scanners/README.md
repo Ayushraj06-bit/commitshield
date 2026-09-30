@@ -7,7 +7,7 @@ CI tooling. `demo-repo/build_demo_repo.py` copies it into a scanned repository a
 | `run_scanners.py` | Runs the pinned scanners and writes `<tool>.json` plus `manifest.json` (version, source, exit code, ok/failed). It masks Gitleaks secrets and makes OSV paths repo-relative before writing. |
 | `upload.py` | Final CI job: merges the per-scanner outputs, uploads to `POST /api/scans/results` (with retries; safe because uploads are idempotent), writes the job summary, and fails on BLOCK. |
 | `semgrep/commitshield.yml` | CommitShield's own Semgrep rules, versioned with the repo |
-| `semgrep-pin.txt` | Pinned Semgrep for pip in CI. Not named `requirements*.txt`, so OSV-Scanner doesn't judge CI tooling as an app dependency. |
+| `semgrep-pin.txt` | Semgrep and all its dependencies, pinned with hashes for `pip --require-hashes` in CI (regeneration command in the file). Not named `requirements*.txt`, so OSV-Scanner doesn't judge CI tooling as an app dependency. |
 | `samples/` | Real scanner output from the demo branches, used as backend test fixtures |
 
 ```sh

@@ -1,10 +1,13 @@
 from typing import Literal
 
-from pydantic import Field, SecretStr
-from pydantic_settings import BaseSettings
+from pydantic import Field, SecretStr, field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
+    # A bad value must not be printed in the startup error: these fields hold secrets.
+    model_config = SettingsConfigDict(hide_input_in_errors=True)
+
     database_url: str
     cors_origins: list[str] = ["http://localhost:5173"]
     log_level: str = "INFO"
@@ -47,7 +50,17 @@ class Settings(BaseSettings):
     rate_limit_auth_per_minute: int = 20
     rate_limit_upload_per_minute: int = 120
     rate_limit_webhook_per_minute: int = 300
-    trust_proxy_headers: bool = False  # scan history kept per repository unless the repository overrides it
+    trust_proxy_headers: bool = False
+
+    @field_validator("jwt_secret")
+    @classmethod
+    def _not_the_example_secret(cls, value: SecretStr) -> SecretStr:
+        # The .env.example placeholder is long enough to pass min_length; starting with it would let anyone
+        # who has read the repo sign admin sessions.
+        if "replace-me" in value.get_secret_value().lower():
+            raise ValueError("JWT_SECRET is still the .env.example placeholder; generate one with "
+                             "python -c \"import secrets; print(secrets.token_urlsafe(48))\"")
+        return value
 
 
 settings = Settings()

@@ -14,10 +14,10 @@ import type { RecentScan } from "../lib/types";
 function OverviewSkeleton() {
   return (
     <div className="space-y-6" role="status" aria-label="Loading overview">
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid gap-4 *:min-w-0 sm:grid-cols-2 xl:grid-cols-4">
         {Array.from({ length: 4 }, (_, i) => <Skeleton key={i} className="h-28" />)}
       </div>
-      <div className="grid gap-4 lg:grid-cols-3">
+      <div className="grid gap-4 *:min-w-0 lg:grid-cols-3">
         <Skeleton className="h-80 lg:col-span-2" />
         <Skeleton className="h-80" />
       </div>
@@ -57,7 +57,7 @@ export function Overview() {
         </Card>
       ) : (
         <motion.div variants={staggerParent} initial="initial" animate="animate" className="space-y-6">
-          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          <div className="grid gap-4 *:min-w-0 sm:grid-cols-2 xl:grid-cols-4">
             <StatCard label="Total scans" value={totals.scans} icon={<Activity size={20} />}
                       hint={`${totals.scans_30d} in the last 30 days`} />
             <StatCard label="Blocked PRs" value={totals.blocked_prs} icon={<GitPullRequest size={20} />}
@@ -68,7 +68,7 @@ export function Overview() {
                       tone="pass" format={(n) => `${Math.round(n)}%`} hint="PASS decisions, 30 days" />
           </div>
 
-          <div className="grid gap-4 lg:grid-cols-3">
+          <div className="grid gap-4 *:min-w-0 lg:grid-cols-3">
             <Card title="Findings by severity" className="lg:col-span-2">
               <SeverityTrend data={data.severity_trend} />
             </Card>
@@ -77,7 +77,7 @@ export function Overview() {
             </Card>
           </div>
 
-          <div className="grid gap-4 lg:grid-cols-3">
+          <div className="grid gap-4 *:min-w-0 lg:grid-cols-3">
             <Card title="Recent scans" className="lg:col-span-2"
                   action={<Link to="/repositories" className="text-sm text-accent-ink hover:underline">All repositories</Link>}>
               <DataTable<RecentScan>

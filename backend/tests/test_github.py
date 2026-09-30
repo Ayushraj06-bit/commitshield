@@ -164,6 +164,19 @@ def test_publish_failure_never_fails_the_upload_and_a_rerun_repairs_it(client, c
     assert (again.status_code, again.json()["check_run"]) == (200, "published")
 
 
+@pytest.mark.parametrize("key", [None, b"not a pem key"])
+def test_unusable_app_key_never_fails_the_upload(client, ci, upload_payload, gh, monkeypatch, tmp_path, key):
+    path = tmp_path / "broken.pem"
+    if key is not None:
+        path.write_bytes(key)
+    monkeypatch.setattr(settings, "github_app_private_key_path", str(path))
+    github._private_key.cache_clear()
+    response = upload(client, ci, upload_payload())
+    assert (response.status_code, response.json()["check_run"]) == (201, "failed")
+    with pytest.raises(github.GitHubError, match="private key"):
+        github.app_jwt()
+
+
 def test_check_run_states_without_app(client, ci, upload_payload, gh, monkeypatch):
     gh.installation = None
     assert upload(client, ci, upload_payload()).json()["check_run"] == "not_installed"

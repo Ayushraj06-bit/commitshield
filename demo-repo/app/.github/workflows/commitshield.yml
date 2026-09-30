@@ -49,7 +49,7 @@ jobs:
           persist-credentials: false
           fetch-depth: ${{ matrix.scanner == 'gitleaks' && 0 || 1 }}  # Gitleaks reads every PR commit
 
-      # Semgrep: pinned wheel from PyPI, pip cache keyed on the pin file.
+      # Semgrep: pinned, hash-locked wheels from PyPI (all dependencies), pip cache keyed on the lock file.
       - if: matrix.scanner == 'semgrep'
         uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
@@ -57,7 +57,7 @@ jobs:
           cache: pip
           cache-dependency-path: trusted/.commitshield/semgrep-pin.txt
       - if: matrix.scanner == 'semgrep'
-        run: "pip install --only-binary=:all: -r trusted/.commitshield/semgrep-pin.txt"
+        run: "pip install --only-binary=:all: --require-hashes -r trusted/.commitshield/semgrep-pin.txt"
 
       # Gitleaks / OSV-Scanner: release binaries, SHA-256 verified on download, cached by pin.
       - if: matrix.scanner != 'semgrep'

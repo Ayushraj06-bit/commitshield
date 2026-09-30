@@ -46,10 +46,12 @@ SCANNERS = {
         # Only our versioned rules by default ({registry} adds opt-in packs). Suppressions inside the scanned
         # repo are ignored: nosemgrep comments (--disable-nosem) and its .semgrepignore files (a random,
         # nonexistent ignore-file name). Rule IDs stay unprefixed (--no-rewrite-rule-ids).
+        # No --exclude: the checkout is the pull request's content, so any excluded path (even a vendored
+        # tooling dir) is a place a PR could hide code that the app then imports.
         "args": ["scan", "--config", "{rules}", "{registry}", "--json", "--metrics", "off",
                  "--disable-version-check", "--quiet", "--disable-nosem", "--no-rewrite-rule-ids",
-                 "--x-semgrepignore-filename={nonce}", "--exclude=.commitshield", "--exclude=.github", "."],
-        "version_args": ["--version"],
+                 "--x-semgrepignore-filename={nonce}", "."],
+        "version_args": ["--version", "--disable-version-check"],  # no call to semgrep.dev
         "ok_exit_codes": {0},
     },
     "gitleaks": {
@@ -168,7 +170,11 @@ def _command(name: str, spec: dict, target: Path, native: bool, version: bool = 
         if not GIT_RANGE.fullmatch(git_range) or ".." in git_range.replace("..", "", 1):
             raise ValueError(f"refusing suspicious git range {git_range!r}")
         # Every commit in the range, so a secret added and then deleted within a PR is still caught.
-        args = ["git", "{source}", "--log-opts", git_range, *args[2:]]
+        # Gitleaks' git mode also loads <source>/.gitleaksignore (no flag turns that off), which the PR controls.
+        # Pointing it at the .git directory reads the same history from a place no PR content can write to.
+        if not (target / ".git").is_dir():
+            raise ValueError(f"{target} has no .git directory; --git-range needs a regular clone")
+        args = ["git", "{source}/.git", "--log-opts", git_range, *args[2:]]
     packs = registry_packs() if name == "semgrep" and not version else {}
     outside = name == "gitleaks"  # see the gitleaks args comment
     if native:
@@ -234,7 +240,7 @@ def run(name: str, spec: dict, target: Path, native: bool, git_range: str | None
         cmd, cwd = _command(name, spec, target, native, version=True)
         try:
             reported = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, timeout=60).stdout
-        except OSError:
+        except (OSError, subprocess.TimeoutExpired):  # recorded as failed below, so the API fails closed
             reported = ""
         if spec["version"] not in reported:
             sys.stderr.write(f"{name}: expected version {spec['version']}, found {reported.strip()[:80]!r}\n")

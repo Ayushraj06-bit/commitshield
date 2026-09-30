@@ -167,7 +167,7 @@ export function ScanDetail() {
     return (
       <div className="space-y-6" role="status" aria-label="Loading scan">
         <Skeleton className="h-10 w-80" />
-        <div className="grid gap-6 lg:grid-cols-3"><Skeleton className="h-64 lg:col-span-2" /><Skeleton className="h-64" /></div>
+        <div className="grid gap-6 *:min-w-0 lg:grid-cols-3"><Skeleton className="h-64 lg:col-span-2" /><Skeleton className="h-64" /></div>
         <Skeleton className="h-96" />
       </div>
     );
@@ -199,7 +199,7 @@ export function ScanDetail() {
       />
 
       <motion.div variants={staggerParent} initial="initial" animate="animate" className="space-y-6">
-        <div className="grid gap-6 lg:grid-cols-3">
+        <div className="grid gap-6 *:min-w-0 lg:grid-cols-3">
           <Card title="Pipeline" className="lg:col-span-2">
             <Pipeline scanners={statuses} decision={d?.decision ?? null} />
           </Card>
@@ -222,7 +222,7 @@ export function ScanDetail() {
         </div>
 
         {d && (
-          <div className="grid gap-6 lg:grid-cols-3">
+          <div className="grid gap-6 *:min-w-0 lg:grid-cols-3">
             <div className="lg:col-span-2">
               <WhyPanel scan={scan} onShow={(f) => {
                 setFilters({ ...EMPTY_FILTERS, ...f });

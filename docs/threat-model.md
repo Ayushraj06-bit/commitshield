@@ -1,6 +1,6 @@
 # CommitShield threat model (STRIDE)
 
-**Assets:** the merge gate (the check verdict), secrets found in code, CI tokens, the GitHub App private key,
+**Assets:** the merge gate (the check verdict), secrets found in code, CI credentials, the GitHub App private key,
 session tokens, audit history, policies.
 
 **Trust boundaries:** GitHub ↔ API (webhooks, Checks API); CI runner ↔ API (uploads); browser ↔ API;
@@ -9,7 +9,10 @@ API ↔ PostgreSQL.
 | Threat | Example | Mitigation | Where |
 |---|---|---|---|
 | **S**poofing: fake webhook | Attacker posts a `pull_request` event | HMAC SHA-256 over the raw body, constant-time compare; refused when no secret is configured | `routes/webhooks.py` |
-| Spoofing: fake upload | Upload clean results for another repo | Per-repo `cst_` token (only its SHA-256 is stored); token/repo mismatch → 403 | `auth.py`, `ingest.py` |
+| Spoofing: fake upload | Upload clean results for another repo, or from a PR's own workflow | GitHub OIDC token (signature, issuer, audience, expiry checked): `repository_id` must be registered and `workflow_ref` must be `.github/workflows/commitshield.yml` on the default branch via `pull_request_target`/`push`. Optional per-repo `cst_` tokens (SHA-256 stored; `ALLOW_CI_TOKENS=false` disables them). Repo mismatch → 403 | `auth.py`, `oidc.py`, `ingest.py` |
+| Tampering: a PR hides its own findings | Adds `.gitleaksignore`, `.gitleaks.toml`, `gitleaks:allow`, `nosemgrep`, `.semgrepignore`, `osv-scanner.toml`, or puts code in a directory the scanner skips | Tooling and scanner configs come from the default-branch checkout; PR suppressions are ignored; Gitleaks reads history from `.git`; nothing is excluded from Semgrep | `run_scanners.py`, `tests/test_ci_scripts.py` |
+| Tampering: CI supply chain | A new release of a scanner dependency changes the scan job | Semgrep and every dependency hash-locked (`pip --require-hashes`); release binaries SHA-256 verified; actions pinned by commit SHA | `semgrep-pin.txt`, workflows |
+| Spoofing: forged session | The API runs with the `.env.example` JWT secret | Startup refuses the placeholder; secrets are never echoed in config errors | `config.py` |
 | Spoofing: fake check | A workflow creates a status named "CommitShield" | Branch protection pins the check's **source** to the App | `docs/branch-protection.md` |
 | **T**ampering: replayed webhook | Resend a captured delivery | Delivery ID and body hash are recorded; duplicates are acknowledged, not processed; a finished check is never reset | `webhook_deliveries` |
 | Tampering: audit history | Admin edits the log | A database trigger blocks UPDATE, DELETE and TRUNCATE; retention never touches audit events | migration 0001 |
@@ -27,15 +30,16 @@ API ↔ PostgreSQL.
 
 ## Accepted risks (known limitations)
 
-1. **Write access to the scanned repo.** A collaborator can edit the workflow or `.commitshield/` on their
-   branch, or read `COMMITSHIELD_TOKEN`, and upload fake clean results.
-   *Mitigations:* CODEOWNERS on `.github/` and `.commitshield/` with "Require review from Code Owners", and
-   rotating the token after staff changes.
-   *Future:* GitHub OIDC with a reusable workflow in a separate, protected repository (the token would
-   prove which workflow ran).
+1. **Write access to the default branch.** A pull request can't change how it is scanned (`pull_request_target`
+   runs the default branch's workflow and the API accepts only that workflow's OIDC tokens), but someone who
+   can push or merge to `main` can change the workflow or `.commitshield/`.
+   *Mitigations:* a branch ruleset on `main`, CODEOWNERS on `.github/` and `.commitshield/` with "Require
+   review from Code Owners". CI tokens, if still enabled, can be used by anyone who holds them: disable them
+   (`ALLOW_CI_TOKENS=false`) once OIDC works.
+   *Future:* a reusable workflow in a separate, protected repository.
 2. **Stateless sessions.** A session JWT stays valid until it expires (8 h) even after logout. A
    deny-list or short tokens with refresh would fix it.
 3. **Quick-tunnel URL.** The demo URL changes on restart. Production would use a fixed domain behind TLS.
-4. **Registry Semgrep rules** are fetched at scan time, so their content isn't pinned (the scanner version and
-   CommitShield's own rules are).
+4. **Opt-in registry Semgrep packs** (`COMMITSHIELD_SEMGREP_REGISTRY`) are fetched at scan time; their SHA-256
+   is recorded with each scan, but the content isn't pinned. By default only CommitShield's versioned rules run.
 5. **Code snippets** (a few lines, masked) are stored for findings. Retention deletes them with their scans.

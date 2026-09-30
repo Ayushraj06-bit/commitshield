@@ -1,5 +1,3 @@
-import { mockRequest } from "./mock";
-
 export class ApiError extends Error {
   constructor(
     public status: number,
@@ -49,10 +47,14 @@ interface RequestOptions {
   yaml?: string;
 }
 
+// Mock data (~27 KB of source) is only loaded in mock mode, so it stays out of the production entry chunk.
+const loadMock = () => import("./mock").then((m) => m.mockRequest);
+
 export async function api<T>(path: string, options: RequestOptions = {}): Promise<T> {
   const method = options.method ?? "GET";
   if (mockMode) {
     try {
+      const mockRequest = await loadMock();
       return await mockRequest<T>(method, path, options.yaml ?? options.body);
     } catch (error) {
       throw new ApiError((error as { status?: number }).status ?? 500, (error as Error).message);
@@ -94,6 +96,7 @@ async function errorMessage(response: Response): Promise<string> {
 export async function download(path: string, filename: string): Promise<void> {
   let blob: Blob;
   if (mockMode) {
+    const mockRequest = await loadMock();
     blob = new Blob([JSON.stringify(await mockRequest("GET", path, undefined), null, 2)], { type: "application/json" });
   } else {
     const token = read(TOKEN_KEY);

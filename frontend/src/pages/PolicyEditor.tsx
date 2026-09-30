@@ -154,7 +154,7 @@ export function PolicyEditor() {
           {/* Variant labels (not plain objects) so child Cards inherit "animate" and don't stay hidden. */}
           <motion.div key={tab} variants={TAB_MOTION} initial="initial" animate="animate" exit="exit">
             {tab === "edit" && (
-              <div className="grid gap-6 lg:grid-cols-3">
+              <div className="grid gap-6 *:min-w-0 lg:grid-cols-3">
                 <div className="lg:col-span-2">
                   {policy.isPending ? <Skeleton className="h-[32rem]" /> : <YamlEditor value={text} onChange={setDraft} errorLines={errorLines} />}
                 </div>
