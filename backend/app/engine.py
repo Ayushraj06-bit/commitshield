@@ -23,10 +23,10 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict
 from app.normalize.schema import SEVERITY_RANK, Severity
 from app.policy import Effect, PolicyDocument, RuleName
 
-# Rule precedence. "scanner.completeness" is judged first, then each finding goes to the first rule it matches.
-PRECEDENCE = ("scanner.completeness", "secret", "severity.critical", "severity.high",
-              "severity.medium", "severity.low", "severity.info")
 FINDING_RULES: tuple[RuleName, ...] = ("secret", "critical", "high", "medium", "low", "info")
+# Rule precedence, derived from the order evaluate_rules() walks: "scanner.completeness" is judged first, then each
+# finding goes to the first rule it matches. The decisive rule is the first reason with the winning effect.
+PRECEDENCE = ("scanner.completeness", *(r if r == "secret" else f"severity.{r}" for r in FINDING_RULES))
 EFFECT_RANK = {"PASS": 0, "WARN": 1, "BLOCK": 2}
 
 
