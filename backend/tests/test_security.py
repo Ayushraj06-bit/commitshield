@@ -202,8 +202,10 @@ def test_startup_refuses_the_example_jwt_secret():
 
     from app.config import Settings
 
-    placeholder = next(line.split("=", 1)[1] for line in (Path(__file__).parents[2] / ".env.example")
-                       .read_text().splitlines() if line.startswith("JWT_SECRET="))
+    example = Path(__file__).parents[2] / ".env.example"  # not mounted inside the compose container
+    placeholder = next((line.split("=", 1)[1] for line in example.read_text().splitlines()
+                        if line.startswith("JWT_SECRET=")), None) if example.exists() else None
+    placeholder = placeholder or "replace-me-with-at-least-32-random-characters"
     with pytest.raises(ValidationError, match="placeholder"):
         Settings(database_url="postgresql+psycopg://x@localhost/x", jwt_secret=placeholder)
     assert Settings(database_url="postgresql+psycopg://x@localhost/x", jwt_secret="k" * 48).jwt_secret
