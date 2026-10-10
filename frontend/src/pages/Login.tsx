@@ -2,6 +2,7 @@ import { motion, useReducedMotion } from "framer-motion";
 import { KeyRound, PlayCircle } from "lucide-react";
 import { type FormEvent, useMemo, useState } from "react";
 import { useSearchParams } from "react-router";
+import { ThemeToggle } from "../components/AppShell";
 import { Button, inputClass } from "../components/ui";
 import { setDevToken } from "../lib/api";
 
@@ -15,7 +16,7 @@ function GitHubMark() {
 
 const ERRORS: Record<string, string> = {
   oauth_not_configured:
-    "GitHub sign-in isn't configured on this server yet: set GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET in .env (see docs/github-app-setup.md).",
+    "GitHub sign-in isn't configured on this server yet: set GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET in .env (see docs/setup.md step 6). Meanwhile, use a session token below.",
 };
 
 /** Slow drifting grid + floating particles. Transform/opacity only; static with reduced motion. */
@@ -33,7 +34,7 @@ function HeroBackground() {
         className="absolute -inset-[40px] opacity-60"
         style={{
           backgroundImage:
-            "linear-gradient(rgb(99 102 241 / 0.12) 1px, transparent 1px), linear-gradient(90deg, rgb(99 102 241 / 0.12) 1px, transparent 1px)",
+            "linear-gradient(color-mix(in srgb, var(--indigo) 12%, transparent) 1px, transparent 1px), linear-gradient(90deg, color-mix(in srgb, var(--indigo) 12%, transparent) 1px, transparent 1px)",
           backgroundSize: "40px 40px",
           maskImage: "radial-gradient(ellipse at center, black 30%, transparent 75%)",
         }}
@@ -41,7 +42,7 @@ function HeroBackground() {
         transition={{ duration: 18, repeat: Infinity, ease: "linear" }}
       />
       <div className="absolute left-1/2 top-1/2 size-[36rem] -translate-x-1/2 -translate-y-1/2 rounded-full opacity-30 blur-3xl"
-           style={{ background: "radial-gradient(circle, #6366F1 0%, #22D3EE 45%, transparent 70%)" }} />
+           style={{ background: "radial-gradient(circle, var(--indigo) 0%, var(--cyan) 45%, transparent 70%)" }} />
       {!reduced && particles.map((p, i) => (
         <motion.span
           key={i}
@@ -68,8 +69,9 @@ export function Login() {
   };
 
   return (
-    <main className="dark relative grid min-h-screen place-items-center bg-canvas px-4 text-ink">
+    <main className="relative grid min-h-screen place-items-center bg-canvas px-4 text-ink">
       <HeroBackground />
+      <ThemeToggle className="absolute right-4 top-4" />
       <motion.div
         initial={{ opacity: 0, y: 12 }}
         animate={{ opacity: 1, y: 0 }}
@@ -80,7 +82,7 @@ export function Login() {
           src="/shield.svg"
           alt=""
           className="mx-auto size-20"
-          style={{ filter: "drop-shadow(0 0 24px rgb(34 211 238 / 0.55))" }}
+          style={{ filter: "drop-shadow(0 0 24px color-mix(in srgb, var(--cyan) 55%, transparent))" }}
           animate={reduced ? undefined : { scale: [1, 1.04, 1] }}
           transition={{ duration: 3.2, repeat: Infinity, ease: "easeInOut" }}
         />
@@ -99,7 +101,7 @@ export function Login() {
         )}
 
         <a href="/api/auth/github/login"
-           className="mt-6 flex w-full items-center justify-center gap-2 rounded-lg bg-white px-4 py-2.5 text-sm font-semibold text-[#0B0F19] transition hover:bg-slate-200">
+           className="mt-6 flex w-full items-center justify-center gap-2 rounded-lg bg-ink px-4 py-2.5 text-sm font-semibold text-surface transition hover:bg-ink/85 dark:bg-white dark:text-on-bright dark:hover:bg-slate-200">
           <GitHubMark /> Sign in with GitHub
         </a>
         <p className="mt-3 text-xs text-muted">Only your public GitHub profile is requested. New accounts start as developer.</p>
@@ -109,7 +111,7 @@ export function Login() {
             <PlayCircle size={16} aria-hidden /> Explore with mock data (no backend needed)
           </a>
           {import.meta.env.DEV && (
-            <details className="mt-4 text-sm">
+            <details className="mt-4 text-sm" open={error === "oauth_not_configured"}>
               <summary className="cursor-pointer text-muted">Developer sign-in with a session token</summary>
               <form onSubmit={submitToken} className="mt-3 space-y-2">
                 <label className="block text-xs text-muted" htmlFor="token">

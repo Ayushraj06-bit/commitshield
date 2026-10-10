@@ -7,7 +7,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from conftest import REPO, SAMPLES, TOOLS
+from conftest import REPO, SAMPLES, TOOLS, auth_headers
 
 SCANNERS_DIR = SAMPLES.parent
 
@@ -50,6 +50,20 @@ def test_upload_script_payload_is_accepted_by_the_api(client, ci, tmp_path):
     assert r.json()["decision"]["decision"] == "BLOCK"
     report = upload.report(r.json())
     assert report.startswith("## CommitShield: BLOCK") and "`secret`" in report
+
+
+def test_scanner_stderr_reaches_the_raw_output_view(client, ci, tmp_path, make_user):
+    root = artifacts(tmp_path)
+    manifest_path = root / "commitshield-osv-scanner" / "manifest.json"
+    manifest = json.loads(manifest_path.read_text())
+    manifest["scanners"]["osv-scanner"]["stderr"] = "Scanned package-lock.json file and found 3 packages\n"
+    manifest_path.write_text(json.dumps(manifest))
+    scan_id = client.post("/api/scans/results", json=upload.build_payload(root, actions_env(tmp_path)),
+                          headers=ci.headers).json()["scan_id"]
+    raw = client.get(f"/api/scans/{scan_id}/raw-output", headers=auth_headers(make_user())).json()
+    osv = next(o for o in raw if o["tool"] == "osv-scanner")
+    assert osv["stderr"] == "Scanned package-lock.json file and found 3 packages\n"
+    assert json.loads(osv["stdout"]) == json.loads((SAMPLES / "vulnerable-demo" / "osv-scanner.json").read_text())
 
 
 def test_missing_scanner_artifact_fails_closed(client, ci, tmp_path):

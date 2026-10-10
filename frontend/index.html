@@ -8,10 +8,12 @@
     <title>CommitShield</title>
     <link rel="icon" type="image/svg+xml" href="/shield.svg" />
     <script>
-      // Apply the saved theme before first paint (dark by default).
-      try {
-        if (localStorage.getItem("cs-theme") === "light") document.documentElement.classList.remove("dark");
-      } catch {}
+      // Pick the theme before first paint: the user's saved choice, else the OS preference (dark without JS).
+      var saved = null;
+      try { saved = localStorage.getItem("cs-theme"); } catch {}
+      if (saved ? saved === "light" : matchMedia("(prefers-color-scheme: light)").matches) {
+        document.documentElement.classList.remove("dark");
+      }
     </script>
   </head>
   <body>

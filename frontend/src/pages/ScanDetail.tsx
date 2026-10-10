@@ -6,6 +6,7 @@ import { DataTable } from "../components/DataTable";
 import { DecisionBadge } from "../components/DecisionBadge";
 import { FindingDrawer } from "../components/FindingDrawer";
 import { Pipeline } from "../components/Pipeline";
+import { RawOutput } from "../components/RawOutput";
 import { useToast } from "../components/Toast";
 import {
   Button, Card, EmptyState, ErrorState, FilterChips, Mono, PageHeader, SeverityBadge, Skeleton, SkeletonRows, cx,
@@ -259,6 +260,7 @@ export function ScanDetail() {
         )}
 
         <FindingsCard scanId={id} filters={filters} setFilters={setFilters} onOpen={setFinding} anchor={findingsRef} />
+        <RawOutput scanId={id} />
       </motion.div>
 
       <FindingDrawer findingId={openFinding} onClose={() => setFinding(null)} />

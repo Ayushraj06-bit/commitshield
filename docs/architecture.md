@@ -119,6 +119,7 @@ erDiagram
     enum status
     string payload_sha256
     jsonb tool_versions_json
+    jsonb raw_outputs_json "stdout/stderr per scanner, redacted"
   }
   FINDINGS {
     int id PK

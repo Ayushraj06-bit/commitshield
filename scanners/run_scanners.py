@@ -5,7 +5,7 @@
     python run_scanners.py --git-range BASE..HEAD ...                   # Gitleaks scans those commits
     python run_scanners.py --install <tool> <bin-dir>                   # download + verify a pinned binary
 
-Writes <out>/<tool>.json and <out>/manifest.json (versions, sources, exit codes, ok/failed).
+Writes <out>/<tool>.json and <out>/manifest.json (versions, sources, exit codes, ok/failed, stderr).
 Scanners only read files; the repository's code is never executed. A few lines of context are
 attached to Semgrep/Gitleaks findings, and Gitleaks secrets are masked (first 4 chars + ****)
 everywhere before anything is written. Exits 1 if any scanner failed, so callers fail closed.
@@ -33,6 +33,7 @@ CONTEXT_LINES = 2
 MAX_CONTEXT_FILE_BYTES = 2 * 1024 * 1024
 NONCE = os.urandom(8).hex()  # per run, so a repository can't ship a file with this name
 SCAN_TIMEOUT_S = 900  # a hung scanner becomes "failed", so the API fails closed
+MAX_LOG_CHARS = 64 * 1024  # stderr / failed stdout kept in the manifest: the tail, where errors are
 # BASE..HEAD made of SHAs or ref names; no leading "-" so nothing can be read as a git option.
 GIT_RANGE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_./-]*\.\.[A-Za-z0-9_][A-Za-z0-9_./-]*$")
 
@@ -276,7 +277,15 @@ def run(name: str, spec: dict, target: Path, native: bool, git_range: str | None
         stderr = stderr or b"timed out or could not start"
     if not ok:
         sys.stderr.write(f"{name} failed (exit {code}):\n{stderr.decode(errors='replace')[-2000:]}\n")
-    return status | {"exit_code": code, "status": "ok" if ok else "failed"}, output if ok else None
+    status |= {"exit_code": code, "status": "ok" if ok else "failed"}
+    # Shown in the dashboard's raw output view (the API masks secrets again before storing it).
+    if stderr.strip():
+        status["stderr"] = stderr.decode(errors="replace")[-MAX_LOG_CHARS:]
+    # A failed run's stdout often says why (Semgrep prints its errors as JSON). Never Gitleaks': unparsed,
+    # the secrets in it can't be masked.
+    if not ok and name != "gitleaks" and output.strip():
+        status["stdout"] = output.decode(errors="replace")[-MAX_LOG_CHARS:]
+    return status, output if ok else None
 
 
 def install(name: str, bin_dir: Path) -> None:

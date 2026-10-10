@@ -17,21 +17,30 @@
   --color-muted: var(--muted);
   --color-accent: var(--accent);
   --color-accent-ink: var(--accent-ink);
-  --color-cyan: #22d3ee;
-  --color-indigo: #6366f1;
+  --color-cyan: var(--cyan);
+  --color-indigo: var(--indigo);
+  --color-on-bright: #0b0f19; /* text and icons on bright fills (status colours, gradient, white) */
 
-  --color-pass: #22c55e;
-  --color-warn: #f59e0b;
-  --color-block: #ef4444;
+  --color-pass: var(--pass);
+  --color-warn: var(--warn);
+  --color-block: var(--block);
   --color-pass-ink: var(--pass-ink);
   --color-warn-ink: var(--warn-ink);
   --color-block-ink: var(--block-ink);
+  /* Severity: critical = block, medium = warn; badges and charts share these. */
+  --color-sev-high: var(--sev-high);
+  --color-sev-low: var(--sev-low);
+
+  --color-code-key: var(--code-key);
+  --color-code-string: var(--code-string);
+  --color-code-number: var(--code-number);
+  --color-code-literal: var(--code-literal);
 
   --radius-card: 12px;
   --shadow-soft: 0 1px 2px rgb(0 0 0 / 0.06), 0 8px 24px -12px rgb(0 0 0 / 0.25);
 }
 
-/* Light mode (AA contrast on white). */
+/* Light mode (AA contrast on white): text >= 4.5:1, graphics and focus rings >= 3:1. */
 :root {
   --canvas: #f8fafc;
   --surface: #ffffff;
@@ -44,6 +53,19 @@
   --pass-ink: #166534;
   --warn-ink: #92400e;
   --block-ink: #991b1b;
+  /* Graphic colours (shields, charts, dots, rings): the 600 shades, since the 500s are under 3:1 on white. */
+  --indigo: #6366f1;
+  --brand: #4f46e5;
+  --cyan: #0891b2;
+  --pass: #16a34a;
+  --warn: #d97706;
+  --block: #dc2626;
+  --sev-high: #ea580c;
+  --sev-low: #0284c7;
+  --code-key: #4338ca;
+  --code-string: #15803d;
+  --code-number: #92400e;
+  --code-literal: #be185d;
   color-scheme: light;
 }
 
@@ -60,6 +82,17 @@
   --pass-ink: #4ade80;
   --warn-ink: #fbbf24;
   --block-ink: #f87171;
+  --brand: #818cf8;
+  --cyan: #22d3ee;
+  --pass: #22c55e;
+  --warn: #f59e0b;
+  --block: #ef4444;
+  --sev-high: #f97316;
+  --sev-low: #38bdf8;
+  --code-key: #a5b4fc;
+  --code-string: #86efac;
+  --code-number: #fcd34d;
+  --code-literal: #f9a8d4;
   color-scheme: dark;
 }
 
@@ -75,20 +108,20 @@ body {
 
 /* Visible keyboard focus everywhere. */
 :focus-visible {
-  outline: 2px solid var(--color-cyan);
+  outline: 2px solid var(--cyan);
   outline-offset: 2px;
   border-radius: 6px;
 }
 
 .text-gradient {
-  background: linear-gradient(90deg, #818cf8, #22d3ee);
+  background: linear-gradient(90deg, var(--brand), var(--cyan));
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
 }
 
 .bg-gradient-accent {
-  background: linear-gradient(135deg, #6366f1, #22d3ee);
+  background: linear-gradient(135deg, var(--indigo), var(--cyan));
 }
 
 /* Shimmer for skeletons (transform-only animation). */
