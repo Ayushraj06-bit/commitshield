@@ -81,6 +81,8 @@ class Scan(Base):
     started_at: Mapped[datetime] = mapped_column(server_default=func.now())
     completed_at: Mapped[datetime | None]
     tool_versions_json: Mapped[dict[str, Any]] = json_col()
+    # {tool: {"stdout", "stderr"}}, redacted. Can be megabytes, so only the raw-output endpoint loads it.
+    raw_outputs_json: Mapped[dict[str, Any] | None] = mapped_column(JSONB, deferred=True)
 
 
 class Finding(Base):

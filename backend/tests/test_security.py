@@ -113,7 +113,7 @@ def test_secret_never_reaches_logs_db_reports_or_api(client, ci, upload_payload,
     headers = auth_headers(make_user("admin"))
     bodies = [client.get(u, headers=headers).text for u in (
         f"/api/scans/{scan_id}", f"/api/scans/{scan_id}/findings?page_size=50", f"/api/scans/{scan_id}/decision",
-        "/api/audit-events", "/api/dashboard/summary")]
+        f"/api/scans/{scan_id}/raw-output", "/api/audit-events", "/api/dashboard/summary")]
     bodies += [client.get(f"/api/scans/{scan_id}/report?format={f}", headers=headers).content.decode("latin-1")
                for f in ("json", "csv", "pdf")]
     for table in ("findings", "decisions", "scans", "audit_events"):
@@ -193,6 +193,25 @@ def test_malformed_scanner_json_marks_the_scanner_failed(monkeypatch, tmp_path):
                         lambda *a, **k: subprocess.CompletedProcess(a, 0, stdout=b"not json {", stderr=b""))
     status, output = run_scanners.run("gitleaks", run_scanners.SCANNERS["gitleaks"], tmp_path, native=False)
     assert status["status"] == "failed" and output is None
+
+
+def test_runner_keeps_stderr_and_failed_output_but_never_unparsed_gitleaks_output(monkeypatch, tmp_path):
+    def scanner(stdout: bytes, code: int = 2):
+        return lambda *a, **k: subprocess.CompletedProcess(a, code, stdout=stdout, stderr=b"warning: rule skipped\n")
+
+    monkeypatch.setattr(run_scanners.subprocess, "run", scanner(b'{"errors": ["bad rule"]}'))
+    status, output = run_scanners.run("semgrep", run_scanners.SCANNERS["semgrep"], tmp_path, native=False)
+    assert (status["status"], status["exit_code"], output) == ("failed", 2, None)
+    assert (status["stdout"], status["stderr"]) == ('{"errors": ["bad rule"]}', "warning: rule skipped\n")
+
+    # A Gitleaks report that didn't parse can't be masked, so it never leaves the runner.
+    monkeypatch.setattr(run_scanners.subprocess, "run", scanner(b'[{"Secret": "ghp_unmasked', code=0))
+    status, _ = run_scanners.run("gitleaks", run_scanners.SCANNERS["gitleaks"], tmp_path, native=False)
+    assert status["status"] == "failed" and "stdout" not in status and status["stderr"]
+
+    monkeypatch.setattr(run_scanners.subprocess, "run", scanner(b"[]", code=0))  # ok: stdout goes in <tool>.json
+    status, output = run_scanners.run("gitleaks", run_scanners.SCANNERS["gitleaks"], tmp_path, native=False)
+    assert (status["status"], output, "stdout" in status) == ("ok", b"[]", False)
 
 
 def test_startup_refuses_the_example_jwt_secret():

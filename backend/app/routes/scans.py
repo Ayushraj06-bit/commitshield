@@ -1,4 +1,4 @@
-from typing import Annotated, Literal
+from typing import Annotated, Literal, get_args
 
 from fastapi import APIRouter, HTTPException, Query, Response, status
 from sqlalchemy import func, select
@@ -13,7 +13,9 @@ from app.routes.exceptions import latest_for
 from app.models import Decision, Finding, Repository, Scan
 from app.normalize.schema import Severity, Tool
 from app.queries import SEVERITY_SORT, PageParams, paginate, scan_fields
-from app.schemas import FindingDetail, FindingOut, Page, ScanDetail, UploadPayload, UploadResult
+from app.schemas import (
+    FindingDetail, FindingOut, Page, RawScannerOutput, ScanDetail, UploadPayload, UploadResult,
+)
 
 router = APIRouter(prefix="/api", tags=["scans"])
 
@@ -76,6 +78,23 @@ def get_decision(scan_id: int, db: DB, user: CurrentUser):
     if row is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, f"No decision for scan {scan_id}")
     return decision_doc(row.Decision, row.Scan, row.full_name)
+
+
+@router.get("/scans/{scan_id}/raw-output", response_model=list[RawScannerOutput])
+def get_raw_output(scan_id: int, db: DB, user: CurrentUser):
+    """What each scanner printed: stdout (the JSON CI uploaded, or a failed run's output) and stderr, with
+    secret-looking values masked, plus the scanner's status and exit code. Empty for scans uploaded before
+    CommitShield kept raw output."""
+    row = db.execute(select(Scan.raw_outputs_json, Decision.scanner_statuses)
+                     .outerjoin(Decision, Decision.scan_id == Scan.id).where(Scan.id == scan_id)).first()
+    if row is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"Scan {scan_id} not found")
+    if not row.raw_outputs_json:
+        return []
+    statuses = {s["tool"]: s for s in row.scanner_statuses or []}
+    return [RawScannerOutput(tool=tool, status=statuses.get(tool, {}).get("status", "missing"),
+                             exit_code=statuses.get(tool, {}).get("exit_code"), **row.raw_outputs_json[tool])
+            for tool in get_args(Tool) if tool in row.raw_outputs_json]
 
 
 @router.get("/scans/{scan_id}/findings", response_model=Page[FindingOut])

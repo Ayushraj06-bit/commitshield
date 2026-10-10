@@ -975,6 +975,61 @@
         }
       }
     },
+    "/api/scans/{scan_id}/raw-output": {
+      "get": {
+        "tags": [
+          "scans"
+        ],
+        "summary": "Get Raw Output",
+        "description": "What each scanner printed: stdout (the JSON CI uploaded, or a failed run's output) and stderr, with\nsecret-looking values masked, plus the scanner's status and exit code. Empty for scans uploaded before\nCommitShield kept raw output.",
+        "operationId": "get_raw_output_api_scans__scan_id__raw_output_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "scan_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Scan Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/RawScannerOutput"
+                  },
+                  "title": "Response Get Raw Output Api Scans  Scan Id  Raw Output Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/scans/{scan_id}/findings": {
       "get": {
         "tags": [
@@ -3538,6 +3593,72 @@
         ],
         "title": "PolicyVersion"
       },
+      "RawScannerOutput": {
+        "properties": {
+          "tool": {
+            "type": "string",
+            "enum": [
+              "semgrep",
+              "gitleaks",
+              "osv-scanner"
+            ],
+            "title": "Tool"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "failed",
+              "missing",
+              "invalid"
+            ],
+            "title": "Status"
+          },
+          "exit_code": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exit Code"
+          },
+          "stdout": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stdout",
+            "description": "The scanner JSON as CI uploaded it (or a failed run's output), with secret-looking values masked"
+          },
+          "stderr": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stderr"
+          }
+        },
+        "type": "object",
+        "required": [
+          "tool",
+          "status",
+          "exit_code",
+          "stdout",
+          "stderr"
+        ],
+        "title": "RawScannerOutput"
+      },
       "Reason": {
         "properties": {
           "rule": {
@@ -4221,6 +4342,30 @@
               }
             ],
             "title": "Duration S"
+          },
+          "stdout": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stdout",
+            "description": "A failed run's output (ok runs send theirs in `results`)"
+          },
+          "stderr": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stderr",
+            "description": "What the scanner wrote to stderr"
           }
         },
         "type": "object",

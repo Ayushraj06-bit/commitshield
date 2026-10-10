@@ -29,6 +29,7 @@ Auth column: **session** = GitHub sign-in cookie or `Authorization: Bearer <sess
 | POST | [`/api/scans/results`](#post-api-scans-results) | GitHub OIDC token (or CI token `Bearer cst_…`) | Upload Results |
 | GET | [`/api/scans/{scan_id}`](#get-api-scans-scan_id) | session | Get Scan |
 | GET | [`/api/scans/{scan_id}/decision`](#get-api-scans-scan_id-decision) | session | Get Decision |
+| GET | [`/api/scans/{scan_id}/raw-output`](#get-api-scans-scan_id-raw-output) | session | Get Raw Output |
 | GET | [`/api/scans/{scan_id}/findings`](#get-api-scans-scan_id-findings) | session | List Findings |
 | GET | [`/api/findings/{finding_id}`](#get-api-findings-finding_id) | session | Get Finding |
 | GET | [`/api/scans/{scan_id}/report`](#get-api-scans-scan_id-report) | session | Scan Report |
@@ -277,6 +278,21 @@ The stored decision: outcome, reasons (rule, finding IDs, explanation), counts, 
 | `scan_id` | path | integer | yes |  |
 
 **Responses:** `200` DecisionDoc Successful Response; `422` HTTPValidationError Validation Error
+
+<a id="get-api-scans-scan_id-raw-output"></a>
+### `GET /api/scans/{scan_id}/raw-output`
+
+**Auth:** session
+
+What each scanner printed: stdout (the JSON CI uploaded, or a failed run's output) and stderr, with
+secret-looking values masked, plus the scanner's status and exit code. Empty for scans uploaded before
+CommitShield kept raw output.
+
+| Parameter | In | Type | Required | Notes |
+|---|---|---|---|---|
+| `scan_id` | path | integer | yes |  |
+
+**Responses:** `200` list[RawScannerOutput] Successful Response; `422` HTTPValidationError Validation Error
 
 <a id="get-api-scans-scan_id-findings"></a>
 ### `GET /api/scans/{scan_id}/findings`
@@ -719,6 +735,16 @@ a delivery that failed earlier is processed again when GitHub redelivers it.
 | `policy_yaml` | string | yes |  |
 | `created_by_name` | string | null | yes |  |
 | `created_at` | string | null | yes |  |
+
+### RawScannerOutput
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `tool` | string | yes |  |
+| `status` | string | yes |  |
+| `exit_code` | integer | null | yes |  |
+| `stdout` | string | null | yes | The scanner JSON as CI uploaded it (or a failed run's output), with secret-looking values masked |
+| `stderr` | string | null | yes |  |
 
 ### RepositoryCreate
 
