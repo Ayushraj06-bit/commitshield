@@ -14,6 +14,7 @@ import type {
   PolicySummary,
   PolicyValidation,
   PolicyVersion,
+  RawScannerOutput,
   Repository,
   Role,
   Scan,
@@ -72,6 +73,15 @@ export const usePolicyVersions = (id: number, enabled = true) =>
 
 export const useScan = (id: number) =>
   useQuery({ queryKey: ["scan", id], queryFn: () => api<ScanDetail>(`/api/scans/${id}`) });
+
+/** Can be megabytes, so it is only fetched once the panel is opened. A scan's output never changes. */
+export const useRawOutput = (scanId: number, enabled: boolean) =>
+  useQuery({
+    queryKey: ["raw-output", scanId],
+    queryFn: () => api<RawScannerOutput[]>(`/api/scans/${scanId}/raw-output`),
+    enabled,
+    staleTime: Infinity,
+  });
 
 export interface FindingFilters {
   severity: string[];

@@ -99,9 +99,9 @@ export function StatCard({ label, value, icon, tone = "default", hint, format }:
 
 const SEVERITY_STYLE: Record<Severity, string> = {
   critical: "bg-block/15 text-block-ink border-block/30",
-  high: "bg-orange-500/15 text-orange-800 dark:text-orange-300 border-orange-500/30",
+  high: "bg-sev-high/15 text-orange-800 dark:text-orange-300 border-sev-high/30",
   medium: "bg-warn/15 text-warn-ink border-warn/30",
-  low: "bg-sky-500/15 text-sky-700 dark:text-sky-300 border-sky-500/30",
+  low: "bg-sev-low/15 text-sky-700 dark:text-sky-300 border-sev-low/30",
   info: "bg-slate-500/15 text-slate-700 dark:text-slate-300 border-slate-500/30",
   unknown: "bg-slate-500/10 text-muted border-line",
 };

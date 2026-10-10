@@ -2,12 +2,12 @@ import { useReducedMotion } from "framer-motion";
 import { Area, AreaChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import type { DashboardSummary, Outcome } from "../lib/types";
 
-// Severity palette: distinct in hue AND lightness, legible on both themes.
+// Severity palette (theme tokens in index.css): distinct in hue AND lightness, legible on both themes.
 const SERIES = [
-  { key: "critical", color: "#EF4444" },
-  { key: "high", color: "#F97316" },
-  { key: "medium", color: "#F59E0B" },
-  { key: "low", color: "#38BDF8" },
+  { key: "critical", color: "var(--block)" },
+  { key: "high", color: "var(--sev-high)" },
+  { key: "medium", color: "var(--warn)" },
+  { key: "low", color: "var(--sev-low)" },
 ] as const;
 
 const tooltipStyle = {
@@ -60,7 +60,7 @@ export function SeverityTrend({ data }: { data: DashboardSummary["severity_trend
   );
 }
 
-const OUTCOME_COLOR: Record<Outcome, string> = { PASS: "#22C55E", WARN: "#F59E0B", BLOCK: "#EF4444" };
+const OUTCOME_COLOR: Record<Outcome, string> = { PASS: "var(--pass)", WARN: "var(--warn)", BLOCK: "var(--block)" };
 
 /** PASS/WARN/BLOCK split for the last 30 days, with the pass rate in the middle. */
 export function DecisionDonut({ outcomes, passRate }: { outcomes: Record<Outcome, number>; passRate: number }) {

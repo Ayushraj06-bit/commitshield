@@ -93,6 +93,15 @@ export interface ScanDetail extends Scan {
   decision: Decision | null;
 }
 
+/** GET /api/scans/{id}/raw-output: what each scanner printed (secret-looking values masked). */
+export interface RawScannerOutput {
+  tool: string;
+  status: ScannerState;
+  exit_code: number | null;
+  stdout: string | null;
+  stderr: string | null;
+}
+
 export interface Finding {
   id: number;
   scan_id: number;

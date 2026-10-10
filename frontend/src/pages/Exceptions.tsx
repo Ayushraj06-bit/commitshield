@@ -65,7 +65,7 @@ function ExceptionCard({ e, me }: { e: PolicyException; me: User | undefined }) 
           <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }}
                       className={cx("absolute inset-0 z-10 grid place-items-center", done === "approve" ? "bg-pass/15" : "bg-block/15")}>
             <motion.span initial={{ scale: 0.4, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ type: "spring", stiffness: 400, damping: 18 }}
-                         className={cx("grid size-14 place-items-center rounded-full", done === "approve" ? "bg-pass text-[#0B0F19]" : "bg-block text-white")}>
+                         className={cx("grid size-14 place-items-center rounded-full", done === "approve" ? "bg-pass text-on-bright" : "bg-block text-white")}>
               {done === "approve" ? <Check size={28} aria-hidden /> : <X size={28} aria-hidden />}
             </motion.span>
           </motion.div>

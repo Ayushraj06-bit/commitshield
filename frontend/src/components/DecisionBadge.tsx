@@ -2,7 +2,8 @@ import { motion, useReducedMotion } from "framer-motion";
 import type { Outcome } from "../lib/types";
 
 const SHIELD = "M32 4 8 13v16.5C8 44.6 18.2 56.4 32 60c13.8-3.6 24-15.4 24-30.5V13L32 4Z";
-const COLOR: Record<Outcome, string> = { PASS: "#22C55E", WARN: "#F59E0B", BLOCK: "#EF4444" };
+const COLOR: Record<Outcome, string> = { PASS: "var(--pass)", WARN: "var(--warn)", BLOCK: "var(--block)" };
+const glow = (color: string, percent: number) => `color-mix(in srgb, ${color} ${percent}%, transparent)`;
 // Text uses the theme's AA-contrast inks; the shield graphic keeps the bright status colour (3:1 is enough there).
 const INK: Record<Outcome, string> = { PASS: "text-pass-ink", WARN: "text-warn-ink", BLOCK: "text-block-ink" };
 const LABEL: Record<Outcome, string> = { PASS: "Passed", WARN: "Passed with warnings", BLOCK: "Blocked" };
@@ -37,9 +38,9 @@ export function DecisionBadge({ outcome, size = 96, showLabel = true }:
             ? { duration: 2.2, repeat: Infinity, ease: "easeInOut" }
             : { duration: 0.4, delay: 0.25, ease: "easeInOut" }
         }
-        style={{ filter: outcome === "BLOCK" ? `drop-shadow(0 0 14px ${color}88)` : `drop-shadow(0 0 8px ${color}44)` }}
+        style={{ filter: outcome === "BLOCK" ? `drop-shadow(0 0 14px ${glow(color, 53)})` : `drop-shadow(0 0 8px ${glow(color, 27)})` }}
       >
-        <motion.path d={SHIELD} fill={`${color}1f`} initial={{ opacity: 0 }} animate={{ opacity: 1 }}
+        <motion.path d={SHIELD} fill={color} fillOpacity={0.12} initial={{ opacity: 0 }} animate={{ opacity: 1 }}
                      transition={{ duration: 0.3 }} />
         <motion.path d={SHIELD} fill="none" stroke={color} strokeWidth={3} strokeLinejoin="round"
                      initial={start} animate={{ pathLength: 1 }} transition={{ duration: 0.4, ease: "easeInOut" }} />
