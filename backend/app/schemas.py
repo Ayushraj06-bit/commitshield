@@ -3,7 +3,7 @@
 from datetime import datetime
 from typing import Any, Generic, Literal, TypeVar
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.normalize.schema import Severity, Tool
 from app.engine import DecisionDoc
@@ -13,6 +13,7 @@ T = TypeVar("T")
 Role = Literal["admin", "maintainer", "reviewer", "developer"]
 Outcome = Literal["PASS", "WARN", "BLOCK"]
 ScanType = Literal["pull_request", "push", "manual"]
+MAX_LOG_CHARS = 64 * 1024  # stderr / failed-run stdout kept per scanner
 
 
 class ORM(BaseModel):
@@ -36,6 +37,14 @@ class ScannerRun(BaseModel):
     status: Literal["ok", "failed"]
     rules_sha256: dict[str, str] = Field(default={}, description="Hash of each rule set Semgrep ran")
     duration_s: float | None = None
+    stdout: str | None = Field(default=None, description="A failed run's output (ok runs send theirs in `results`)")
+    stderr: str | None = Field(default=None, description="What the scanner wrote to stderr")
+
+    @field_validator("stdout", "stderr")
+    @classmethod
+    def _keep_tail(cls, value: str | None) -> str | None:
+        # Keep the end (where errors are) instead of rejecting a whole upload over a chatty scanner.
+        return value[-MAX_LOG_CHARS:] if value else value
 
 
 class Manifest(BaseModel):
@@ -157,6 +166,15 @@ class ScanDetail(ScanOut):
     tool_versions: dict[str, Any]
     finding_count: int
     decision: DecisionDoc | None
+
+
+class RawScannerOutput(BaseModel):
+    tool: Tool
+    status: Literal["ok", "failed", "missing", "invalid"]
+    exit_code: int | None
+    stdout: str | None = Field(description="The scanner JSON as CI uploaded it (or a failed run's output), "
+                                           "with secret-looking values masked")
+    stderr: str | None
 
 
 class FindingOut(ORM):

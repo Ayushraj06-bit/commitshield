@@ -4,7 +4,7 @@ import json
 from datetime import UTC, datetime, timedelta
 
 from conftest import REPO, SAMPLES, auth_headers
-from sqlalchemy import func, select, text
+from sqlalchemy import func, select, text, update
 
 from app.config import settings
 from app.models import AuditEvent, Decision, Finding, PolicyException, Scan
@@ -105,6 +105,57 @@ def test_malformed_scanner_output_is_recorded_as_invalid_and_blocks(client, ci, 
     semgrep = status_of(decision(r), "semgrep")
     assert semgrep["status"] == "invalid" and "results" in semgrep["detail"]
     assert decision(r)["decision"] == "BLOCK"
+
+
+# --- raw scanner output ---------------------------------------------------------
+
+
+def raw_output(client, scan_id, user) -> dict[str, dict]:
+    r = client.get(f"/api/scans/{scan_id}/raw-output", headers=auth_headers(user))
+    assert r.status_code == 200, r.text
+    return {o["tool"]: o for o in r.json()}
+
+
+def test_raw_output_is_kept_as_uploaded_with_secrets_masked(client, ci, upload_payload, make_user):
+    body = upload_payload()
+    body["manifest"]["scanners"]["osv-scanner"]["stderr"] = "Scanning dir .\nScanned package-lock.json: 3 packages\n"
+    out = raw_output(client, upload(client, ci, body).json()["scan_id"], make_user())
+
+    assert list(out) == ["semgrep", "gitleaks", "osv-scanner"]
+    # Serialized the way run_scanners.py writes <tool>.json, so it matches the CI artifact.
+    assert out["semgrep"]["stdout"] == json.dumps(body["results"]["semgrep"], indent=1)
+    assert (out["semgrep"]["status"], out["semgrep"]["exit_code"], out["semgrep"]["stderr"]) == ("ok", 0, None)
+    assert (out["osv-scanner"]["exit_code"], out["osv-scanner"]["stderr"]) == (1, body["manifest"]["scanners"]
+                                                                              ["osv-scanner"]["stderr"])
+    secret = body["results"]["gitleaks"][0]["Secret"]
+    assert secret not in out["gitleaks"]["stdout"] and secret[:4] + "****" in out["gitleaks"]["stdout"]
+    assert json.loads(out["gitleaks"]["stdout"])[0]["RuleID"] == "github-pat"  # still valid JSON
+
+
+def test_secret_gitleaks_reported_is_masked_even_without_a_known_pattern(client, ci, upload_payload, make_user):
+    secret = "Zq8-vN3rT6yW1xK4mP"  # no redaction regex knows this shape; only Gitleaks' report says it is a secret
+    body = upload_payload()
+    body["results"]["gitleaks"][0] |= {"Secret": secret, "Match": f"key {secret}"}
+    body["manifest"]["scanners"]["gitleaks"]["stderr"] = f"debug: matched {secret}"
+    out = raw_output(client, upload(client, ci, body).json()["scan_id"], make_user())["gitleaks"]
+    assert secret not in out["stdout"] + out["stderr"]
+
+
+def test_failed_scanner_raw_output_keeps_its_output_and_exit_code(client, ci, upload_payload, make_user):
+    body = upload_payload("baseline")
+    del body["results"]["semgrep"]
+    body["manifest"]["scanners"]["semgrep"] |= {"status": "failed", "exit_code": 2, "stdout": '{"errors": [{"message"',
+                                                "stderr": "x" * 70_000 + "Fatal: invalid rule"}
+    out = raw_output(client, upload(client, ci, body).json()["scan_id"], make_user())["semgrep"]
+    assert (out["status"], out["exit_code"], out["stdout"]) == ("failed", 2, '{"errors": [{"message"')
+    assert out["stderr"].endswith("Fatal: invalid rule") and len(out["stderr"]) == 64 * 1024  # the tail is kept
+
+
+def test_raw_output_is_empty_for_scans_from_before_it_was_kept(client, ci, upload_payload, make_user, db):
+    scan_id = upload(client, ci, upload_payload()).json()["scan_id"]
+    db.execute(update(Scan).where(Scan.id == scan_id).values(raw_outputs_json=None))
+    assert raw_output(client, scan_id, make_user()) == {}
+    assert client.get("/api/scans/999999/raw-output", headers=auth_headers(make_user())).status_code == 404
 
 
 # --- idempotency --------------------------------------------------------------
