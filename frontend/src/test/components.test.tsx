@@ -1,11 +1,36 @@
-import { render, screen } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import type { ReactNode } from "react";
+import { MemoryRouter } from "react-router";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { AppShell } from "../components/AppShell";
 import { DataTable } from "../components/DataTable";
 import { DecisionBadge } from "../components/DecisionBadge";
 import { Pipeline } from "../components/Pipeline";
+import { RawOutput } from "../components/RawOutput";
+import { ToastProvider } from "../components/Toast";
 import { CountUp, FilterChips, OutcomePill, SeverityBadge, Tabs } from "../components/ui";
 import { diffLines } from "../lib/diff";
+import { formatOutput, jsonTokens } from "../lib/output";
+import type { RawScannerOutput } from "../lib/types";
+import { Login } from "../pages/Login";
+
+/** Answers every API call with `body` (status 200) and records the requests. */
+function stubApi(body: unknown, status = 200) {
+  const fetch = vi.fn(async () => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } }));
+  vi.stubGlobal("fetch", fetch);
+  return fetch;
+}
+
+function withProviders(ui: ReactNode) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <QueryClientProvider client={client}><ToastProvider><MemoryRouter>{ui}</MemoryRouter></ToastProvider></QueryClientProvider>,
+  );
+}
+
+afterEach(() => vi.unstubAllGlobals());
 
 describe("DecisionBadge", () => {
   it.each([
@@ -128,5 +153,133 @@ describe("diffLines", () => {
 
   it("reports identical text as unchanged", () => {
     expect(diffLines("same", "same").every((r) => r.kind === "same")).toBe(true);
+  });
+});
+
+describe("theme toggle", () => {
+  afterEach(() => { localStorage.clear(); document.documentElement.classList.add("dark"); });
+
+  it("switches theme and remembers only an explicit choice", async () => {
+    stubApi({ detail: "Not signed in" }, 401);
+    document.documentElement.classList.add("dark");
+    withProviders(<AppShell>page</AppShell>);
+    expect(localStorage.getItem("cs-theme")).toBeNull(); // first visit keeps following the OS preference
+
+    await userEvent.click(screen.getByRole("button", { name: "Switch to light mode" }));
+    expect(document.documentElement).not.toHaveClass("dark");
+    expect(localStorage.getItem("cs-theme")).toBe("light");
+
+    await userEvent.click(screen.getByRole("button", { name: "Switch to dark mode" }));
+    expect(document.documentElement).toHaveClass("dark");
+    expect(localStorage.getItem("cs-theme")).toBe("dark");
+  });
+
+  it("is on the sign-in page too, which follows the theme", async () => {
+    document.documentElement.classList.add("dark");
+    const { container } = withProviders(<Login />);
+    expect(container.querySelector("main")).not.toHaveClass("dark"); // no longer forced dark
+    await userEvent.click(screen.getByRole("button", { name: "Switch to light mode" }));
+    expect(document.documentElement).not.toHaveClass("dark");
+    expect(localStorage.getItem("cs-theme")).toBe("light");
+  });
+});
+
+describe("raw output helpers", () => {
+  it("pretty-prints JSON and keeps anything else exactly as printed", () => {
+    expect(formatOutput('{"a":[1,true]}')).toEqual({ kind: "json", text: '{\n  "a": [\n    1,\n    true\n  ]\n}' });
+    expect(formatOutput('{"errors": [{"message"')).toEqual({ kind: "text", text: '{"errors": [{"message"' }); // partial
+    expect(formatOutput("true")).toEqual({ kind: "text", text: "true" });
+    expect(formatOutput("  \n")).toEqual({ kind: "empty", text: "" });
+    expect(formatOutput(null).kind).toBe("empty");
+  });
+
+  it("tokenizes JSON without touching text inside strings", () => {
+    const json = '{\n  "id": "GHSA-1 true 42",\n  "n": -1.5e3,\n  "ok": false,\n  "q": "say \\"hi\\""\n}';
+    const tokens = jsonTokens(json);
+    expect(tokens.map((t) => t.text).join("")).toBe(json);
+    expect(tokens.filter((t) => t.kind).map((t) => [t.kind, t.text])).toEqual([
+      ["key", '"id"'], ["string", '"GHSA-1 true 42"'], ["key", '"n"'], ["number", "-1.5e3"],
+      ["key", '"ok"'], ["literal", "false"], ["key", '"q"'], ["string", '"say \\"hi\\""'],
+    ]);
+  });
+});
+
+describe("RawOutput", () => {
+  const output = (o: Partial<RawScannerOutput>): RawScannerOutput =>
+    ({ tool: "semgrep", status: "ok", exit_code: 0, stdout: null, stderr: null, ...o });
+
+  it("is collapsed by default and only fetches when opened", async () => {
+    const fetch = stubApi([output({ stdout: '{"results":[]}' })]);
+    withProviders(<RawOutput scanId={7} />);
+    const toggle = screen.getByRole("button", { name: "Raw scanner output" });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(fetch).not.toHaveBeenCalled();
+    await userEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(await screen.findByLabelText("stdout output")).toHaveTextContent('"results": []');
+    expect(fetch).toHaveBeenCalledWith("/api/scans/7/raw-output", expect.anything());
+  });
+
+  it("highlights JSON, labels stderr separately and shows each scanner's exit code", async () => {
+    stubApi([output({ stdout: '{"results":[{"line":3}]}', stderr: "warning: 1 rule skipped" }),
+             output({ tool: "osv-scanner", exit_code: 1, stdout: '{"results":[]}' })]);
+    withProviders(<RawOutput scanId={7} />);
+    await userEvent.click(screen.getByRole("button", { name: "Raw scanner output" }));
+    const stdout = await screen.findByLabelText("stdout output");
+    expect(within(stdout).getByText('"results"')).toHaveClass("text-code-key");
+    expect(within(stdout).getByText("3")).toHaveClass("text-code-number");
+    expect(screen.getByLabelText("stderr output")).toHaveTextContent("warning: 1 rule skipped");
+    expect(screen.getByText("exit code").textContent).toContain("0");
+
+    await userEvent.click(screen.getByRole("tab", { name: "osv-scanner" }));
+    expect(screen.getByText("exit code").textContent).toContain("1");
+    expect(screen.getByText("Nothing on stderr.")).toBeInTheDocument();
+  });
+
+  it("renders output as text, never as markup", async () => {
+    const hostile = '<img src=x onerror="alert(1)"><script>alert(2)</script>';
+    stubApi([output({ stdout: hostile, stderr: '{"x": "<b>bold</b>"}' })]);
+    const { container } = withProviders(<RawOutput scanId={7} />);
+    await userEvent.click(screen.getByRole("button", { name: "Raw scanner output" }));
+    expect(await screen.findByLabelText("stdout output")).toHaveTextContent(hostile);
+    expect(container.querySelector("img, script, b")).toBeNull();
+  });
+
+  it("shows what a failed scanner left behind, falling back to text for partial JSON", async () => {
+    stubApi([output({ status: "failed", exit_code: 2, stdout: '{"errors": [{"message"', stderr: "Fatal: invalid rule" })]);
+    withProviders(<RawOutput scanId={7} />);
+    await userEvent.click(screen.getByRole("button", { name: "Raw scanner output" }));
+    expect(await screen.findByRole("tab", { name: "semgrep (failed)" })).toBeInTheDocument();
+    expect(screen.getByLabelText("stdout output")).toHaveTextContent('{"errors": [{"message"');
+    expect(screen.getByText("exit code").textContent).toContain("2");
+  });
+
+  it("copies the raw text, not the pretty-printed view", async () => {
+    const raw = '{"results":[]}';
+    stubApi([output({ stdout: raw })]);
+    const user = userEvent.setup(); // installs a clipboard jsdom lacks
+    withProviders(<RawOutput scanId={7} />);
+    await user.click(screen.getByRole("button", { name: "Raw scanner output" }));
+    await user.click(await screen.findByRole("button", { name: "Copy stdout" }));
+    expect(await screen.findByText("stdout copied")).toBeInTheDocument();
+    expect(await navigator.clipboard.readText()).toBe(raw);
+  });
+
+  it("previews large output and shows the rest on request", async () => {
+    const big = Array.from({ length: 30_000 }, (_, i) => `line ${i}`).join("\n"); // ~260 KB of text
+    stubApi([output({ stdout: big })]);
+    withProviders(<RawOutput scanId={7} />);
+    await userEvent.click(screen.getByRole("button", { name: "Raw scanner output" }));
+    const shown = await screen.findByLabelText("stdout output");
+    expect(shown.textContent!.length).toBeLessThanOrEqual(100_000);
+    await userEvent.click(screen.getByRole("button", { name: "Show full output" }));
+    expect(shown.textContent).toBe(big);
+  });
+
+  it("explains empty output and scans from before raw output was kept", async () => {
+    stubApi([]);
+    withProviders(<RawOutput scanId={7} />);
+    await userEvent.click(screen.getByRole("button", { name: "Raw scanner output" }));
+    expect(await screen.findByText("No raw output for this scan")).toBeInTheDocument();
   });
 });

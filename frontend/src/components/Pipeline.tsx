@@ -1,11 +1,12 @@
-import { motion, useReducedMotion } from "framer-motion";
+import { useReducedMotion } from "framer-motion";
 import { useEffect, useState } from "react";
 import type { Outcome, ScannerState } from "../lib/types";
 import { DecisionBadge } from "./DecisionBadge";
 
 type NodeState = "queued" | "running" | "done" | "failed";
 
-const STROKE: Record<NodeState, string> = { queued: "var(--line)", running: "#22D3EE", done: "#22C55E", failed: "#EF4444" };
+const STROKE: Record<NodeState, string> = { queued: "var(--line)", running: "var(--cyan)", done: "var(--pass)", failed: "var(--block)" };
+const glow = (color: string, percent: number) => `color-mix(in srgb, ${color} ${percent}%, transparent)`;
 const TOOLS = [
   { id: "semgrep", label: "Semgrep", sub: "SAST", y: 20 },
   { id: "gitleaks", label: "Gitleaks", sub: "Secrets", y: 95 },
@@ -18,14 +19,15 @@ function Node({ x, y, w, label, sub, state }:
   { x: number; y: number; w: number; label: string; sub?: string; state: NodeState }) {
   return (
     <g>
-      <motion.rect
+      {/* A CSS transition, not Framer Motion: Motion would freeze var() to one theme's colour. */}
+      <rect
         x={x} y={y} width={w} height={50} rx={12}
         fill="var(--surface)"
-        animate={{ stroke: STROKE[state] }}
+        stroke={STROKE[state]}
         strokeWidth={state === "queued" ? 1.5 : 2}
-        transition={{ duration: 0.3 }}
-        style={{ filter: state === "running" ? "drop-shadow(0 0 8px rgb(34 211 238 / 0.55))"
-                        : state === "done" ? "drop-shadow(0 0 6px rgb(34 197 94 / 0.25))" : undefined }}
+        style={{ transition: "stroke 0.3s",
+                 filter: state === "running" ? `drop-shadow(0 0 8px ${glow("var(--cyan)", 55)})`
+                       : state === "done" ? `drop-shadow(0 0 6px ${glow("var(--pass)", 25)})` : undefined }}
       />
       <text x={x + w / 2} y={y + (sub ? 22 : 30)} textAnchor="middle" fontSize="13" fontWeight="600" fill="var(--ink)">
         {label}
@@ -41,12 +43,12 @@ function Node({ x, y, w, label, sub, state }:
 
 function Connector({ d, active, done, failed }: { d: string; active: boolean; done: boolean; failed?: boolean }) {
   const reduced = useReducedMotion();
-  const color = failed ? "#EF4444" : done ? "#22C55E" : active ? "#22D3EE" : "var(--line)";
+  const color = failed ? "var(--block)" : done ? "var(--pass)" : active ? "var(--cyan)" : "var(--line)";
   return (
     <g>
       <path d={d} fill="none" stroke={color} strokeWidth={1.75} strokeDasharray={done || active ? undefined : "4 5"} />
       {active && !reduced && (
-        <circle r={3.2} fill="#22D3EE">
+        <circle r={3.2} fill="var(--cyan)">
           <animateMotion dur="1.1s" repeatCount="indefinite" path={d} />
         </circle>
       )}

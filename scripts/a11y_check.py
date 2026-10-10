@@ -17,7 +17,8 @@ async def main():
         results = {}
         for theme in ("dark", "light"):
             ctx = await b.new_context(viewport={"width": 1440, "height": 900}, reduced_motion="reduce")
-            await ctx.add_init_script("sessionStorage.setItem('cs-mock','1');" + ("localStorage.setItem('cs-theme','light');" if theme == "light" else ""))
+            # Set explicitly: without a saved choice the app follows the OS preference.
+            await ctx.add_init_script(f"sessionStorage.setItem('cs-mock','1'); localStorage.setItem('cs-theme','{theme}');")
             page = await ctx.new_page()
             for path in PAGES:
                 await page.goto(BASE + path)
