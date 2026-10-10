@@ -9,6 +9,7 @@ import type {
   Page,
   PolicyException,
   PolicyVersion,
+  RawScannerOutput,
   Repository,
   Scan,
   ScanDetail,
@@ -164,6 +165,32 @@ function decisionFor(s: Scan): Decision {
                           low: 0, info: 0, unknown: 0 },
     evaluated_at: s.started_at,
   };
+}
+
+/** Scanner output shaped like the real tools' JSON, built from the scan's mock findings. */
+function rawOutputFor(s: Scan): RawScannerOutput[] {
+  const own = (tool: Finding["source_tool"]) => findings.filter((f) => f.scan_id === s.id && f.source_tool === tool);
+  const deps = own("osv-scanner");
+  const stdout: Record<string, unknown> = {
+    semgrep: { version: TOOL_VERSIONS.semgrep.version, errors: [], results: own("semgrep").map((f) => ({
+      check_id: f.rule_id, path: f.file_path, start: { line: f.line_start },
+      extra: { severity: f.original_severity, message: f.message_redacted } })) },
+    gitleaks: own("gitleaks").map((f) => ({ RuleID: f.rule_id, File: f.file_path, StartLine: f.line_start,
+                                            Match: 'GITHUB_TOKEN = "ghp_****"', Secret: "ghp_****", Entropy: 4.98 })),
+    "osv-scanner": { results: deps.length ? [{ source: { path: "package-lock.json", type: "lockfile" },
+      packages: deps.map((f) => ({ package: { name: f.package, version: f.package_version, ecosystem: f.ecosystem },
+                                   vulnerabilities: [{ id: f.advisory_id, summary: f.message_redacted }] })) }] : [] },
+  };
+  const stderr: Record<string, string | null> = {
+    semgrep: null,
+    gitleaks: `INF scanned ~1964 bytes (1.96 KB) in 41.2ms\nWRN leaks found: ${own("gitleaks").length}\n`,
+    "osv-scanner": "Scanning dir .\nScanned package-lock.json file and found 3 packages\nScanned requirements.txt file and found 1 package\n",
+  };
+  return ["semgrep", "gitleaks", "osv-scanner"].map((tool) => {
+    const status = decisionFor(s).scanner_statuses.find((x) => x.tool === tool)!;
+    return { tool, status: status.status, exit_code: status.exit_code ?? null,
+             stdout: JSON.stringify(stdout[tool], null, 1), stderr: stderr[tool] };
+  });
 }
 
 let exceptions: PolicyException[] = [
@@ -376,6 +403,7 @@ function route(method: string, path: string, body: unknown): unknown {
              finding_count: findings.filter((f) => f.scan_id === s.id).length, decision: decisionFor(s) } satisfies ScanDetail;
   }
   if ((m = p.match(/^\/api\/scans\/(\d+)\/decision$/))) return decisionFor(scans.find((x) => x.id === +m![1]) ?? missing());
+  if ((m = p.match(/^\/api\/scans\/(\d+)\/raw-output$/))) return rawOutputFor(scans.find((x) => x.id === +m![1]) ?? missing());
   if ((m = p.match(/^\/api\/scans\/(\d+)\/findings$/))) {
     const sev = q.getAll("severity");
     const list = findings.filter((f) => f.scan_id === +m![1] && (!sev.length || sev.includes(f.severity))

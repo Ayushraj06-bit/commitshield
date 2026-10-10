@@ -265,6 +265,7 @@ def test_dashboard_summary_is_cached_until_a_new_scan_arrives(client, ci, make_u
 
 
 def test_login_redirects_to_github_with_state(client, monkeypatch):
+    monkeypatch.setattr(settings, "github_client_id", "")  # independent of the developer's .env
     unconfigured = client.get("/api/auth/github/login", follow_redirects=False)
     assert unconfigured.headers["location"] == f"{settings.frontend_url}/login?error=oauth_not_configured"
     monkeypatch.setattr(settings, "github_client_id", "client-123")

@@ -107,6 +107,11 @@ export async function download(path: string, filename: string): Promise<void> {
     if (!response.ok) throw new ApiError(response.status, await errorMessage(response));
     blob = await response.blob();
   }
+  saveBlob(blob, filename);
+}
+
+/** Hand the browser a file to save. */
+export function saveBlob(blob: Blob, filename: string): void {
   const url = URL.createObjectURL(blob);
   const link = Object.assign(document.createElement("a"), { href: url, download: filename });
   document.body.append(link);

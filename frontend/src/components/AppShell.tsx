@@ -26,13 +26,23 @@ const NAV: { to: string; label: string; icon: typeof LayoutDashboard; role?: Rol
   { to: "/settings", label: "Settings", icon: Settings },
 ];
 
+/** index.html sets the initial theme (saved choice, else the OS preference); only a toggle is saved. */
 function useTheme() {
   const [dark, setDark] = useState(() => document.documentElement.classList.contains("dark"));
-  useEffect(() => {
-    document.documentElement.classList.toggle("dark", dark);
-    try { localStorage.setItem("cs-theme", dark ? "dark" : "light"); } catch { /* ignore */ }
-  }, [dark]);
-  return [dark, () => setDark((d) => !d)] as const;
+  const toggle = () => {
+    document.documentElement.classList.toggle("dark", !dark);
+    try { localStorage.setItem("cs-theme", dark ? "light" : "dark"); } catch { /* ignore */ }
+    setDark(!dark);
+  };
+  return [dark, toggle] as const;
+}
+
+export function ThemeToggle({ className }: { className?: string }) {
+  const [dark, toggle] = useTheme();
+  return (
+    <Button variant="ghost" className={className} onClick={toggle} aria-label={dark ? "Switch to light mode" : "Switch to dark mode"}
+            icon={dark ? <Sun size={18} /> : <Moon size={18} />} />
+  );
 }
 
 function NavItems({ collapsed, onNavigate }: { collapsed: boolean; onNavigate?: () => void }) {
@@ -63,7 +73,6 @@ function NavItems({ collapsed, onNavigate }: { collapsed: boolean; onNavigate?: 
 
 export function AppShell({ children }: { children: ReactNode }) {
   const { data: me } = useMe();
-  const [dark, toggleTheme] = useTheme();
   const [collapsed, setCollapsed] = useState(() => {
     try { return localStorage.getItem("cs-sidebar") === "collapsed"; } catch { return false; }
   });
@@ -129,15 +138,14 @@ export function AppShell({ children }: { children: ReactNode }) {
           <Button variant="ghost" className="md:hidden" onClick={() => setMobileOpen(true)} aria-label="Open menu" icon={<Menu size={20} />} />
           <div className="md:hidden"><Logo compact /></div>
           <div className="flex-1" />
-          <Button variant="ghost" onClick={toggleTheme} aria-label={dark ? "Switch to light mode" : "Switch to dark mode"}
-                  icon={dark ? <Sun size={18} /> : <Moon size={18} />} />
+          <ThemeToggle />
           {me && (
             <div className="flex items-center gap-3 border-l border-line pl-3">
               <div className="hidden text-right sm:block">
                 <p className="text-sm font-medium leading-tight">{me.name}</p>
                 <p className="text-xs capitalize text-muted">{me.role}</p>
               </div>
-              <span className="bg-gradient-accent grid size-9 place-items-center rounded-full text-sm font-semibold text-[#0B0F19]" aria-hidden>
+              <span className="bg-gradient-accent grid size-9 place-items-center rounded-full text-sm font-semibold text-on-bright" aria-hidden>
                 {me.name.slice(0, 1).toUpperCase()}
               </span>
               <Button variant="ghost" onClick={logout} aria-label="Sign out" icon={<LogOut size={18} />} />

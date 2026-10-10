@@ -16,6 +16,7 @@ from app.models import Decision, Finding, Policy, PolicyException, Repository, S
 from app.normalize import normalize
 from app.normalize.schema import ScannerOutputError, Tool
 from app.policy import DEFAULT_TEMPLATE, PolicyDocument, templates
+from app.redact import mask, redact
 from app.schemas import UploadPayload
 
 
@@ -55,6 +56,30 @@ def _scanner_results(payload: UploadPayload, repo: str) -> tuple[list[engine.Sca
         statuses.append(engine.ScannerStatus(tool=tool, status=state, version=run.version,
                                              exit_code=run.exit_code, detail=detail))
     return statuses, findings
+
+
+def _raw_outputs(payload: UploadPayload) -> dict[str, dict]:
+    """Each scanner's stdout and stderr for the raw-output view. stdout is the uploaded JSON serialized the way
+    run_scanners.py writes it (so it matches the CI artifact byte for byte), or a failed run's output.
+    Secrets are masked like everywhere else, including any secret Gitleaks reported that arrived unmasked."""
+    leaks = payload.results.get("gitleaks")
+    secrets = [leak["Secret"] for leak in (leaks if isinstance(leaks, list) else [])
+               if isinstance(leak, dict) and isinstance(leak.get("Secret"), str) and len(leak["Secret"]) >= 8]
+
+    def clean(text: str | None) -> str | None:
+        if not text:
+            return text
+        for secret in secrets:
+            for form in (secret, json.dumps(secret)[1:-1]):  # as printed, and as escaped inside JSON
+                text = text.replace(form, mask(secret))
+        return redact(text)
+
+    outputs = {}
+    for tool in get_args(Tool):
+        run = payload.manifest.scanners.get(tool)
+        stdout = json.dumps(payload.results[tool], indent=1) if tool in payload.results else run and run.stdout
+        outputs[tool] = {"stdout": clean(stdout), "stderr": clean(run and run.stderr)}
+    return outputs
 
 
 def _incomplete(decision: Decision | None) -> bool:
@@ -101,6 +126,7 @@ def ingest(db: Session, repo: Repository, payload: UploadPayload, auth: str = "c
                                 **({"rules_sha256": r.rules_sha256} if r.rules_sha256 else {}),
                                 **({"duration_s": r.duration_s} if r.duration_s is not None else {})}
                             for t, r in payload.manifest.scanners.items()},
+        raw_outputs_json=_raw_outputs(payload),
     )
     db.add(scan)
     try:
