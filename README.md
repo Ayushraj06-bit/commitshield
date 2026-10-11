@@ -38,7 +38,9 @@ Requires Docker Desktop.
 cp .env.example .env          # then set POSTGRES_PASSWORD and JWT_SECRET (docs/setup.md)
 docker compose up --build
 ```
-
+```sh
+docker compose ps            #to list all the urls
+```
 - API: http://localhost:8000/api/health (docs at `/docs`)
 - Dashboard: http://localhost:5173
 
