@@ -92,3 +92,7 @@ docker compose exec backend alembic revision --autogenerate -m "describe change"
 ```
 
 Review the generated file before committing. `tests/test_schema.py` fails if models and migrations drift apart.
+
+## Testing PRs
+
+This section was added to exercise the pull request workflow and can be removed.
