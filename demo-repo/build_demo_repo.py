@@ -28,7 +28,9 @@ def git(*args: str, cwd: Path) -> str:
 
 
 def commit_overlay(repo: Path, overlay: Path, message: str) -> None:
-    shutil.copytree(overlay, repo, dirs_exist_ok=True)
+    # shutil.copy, not the default copy2: a same-size file that keeps the original's timestamp looks unchanged to
+    # git, which then silently skips it (PyYAML==6.0.3 -> 5.3.1 was dropped that way).
+    shutil.copytree(overlay, repo, dirs_exist_ok=True, copy_function=shutil.copy)
     git("add", ".", cwd=repo)
     git("commit", "-q", "-m", message, cwd=repo)
 
