@@ -47,7 +47,8 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha }}  # scan exactly the commit the check attaches to
           path: pr
           persist-credentials: false
-          fetch-depth: ${{ matrix.scanner == 'gitleaks' && 0 || 1 }}  # Gitleaks reads every PR commit
+          # Gitleaks reads every PR commit. '0' must be a string: a bare 0 is falsy, so `&& 0 || 1` always gave 1.
+          fetch-depth: ${{ matrix.scanner == 'gitleaks' && '0' || '1' }}
 
       # Semgrep: pinned, hash-locked wheels from PyPI (all dependencies), pip cache keyed on the lock file.
       - if: matrix.scanner == 'semgrep'

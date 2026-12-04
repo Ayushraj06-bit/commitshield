@@ -113,6 +113,7 @@ keep Pull requests at Read-only, if you don't want comments.
 |---|---|
 | Check stays *queued* | The `decide` job failed. Read its log: wrong `COMMITSHIELD_API_URL` or tunnel down; `403 Repository is not registered` = install the App on the repo first; `403 Uploads must come from ...` = the workflow isn't `.github/workflows/commitshield.yml` on the default branch. Fork PRs work too (`pull_request_target` + OIDC needs no secret). |
 | No check at all | App not installed on the repo, webhook failing (see Recent Deliveries), or `GITHUB_APP_*` not set. The upload response's `check_run` field says which. |
+| No `CommitShield CI` run at all on a brand-new repo | GitHub may not hook up a workflow that arrived in the repository's first push to `pull_request_target`. Push any commit to `main` once, then close and reopen the PR. |
 | Webhook shows 401 | `GITHUB_WEBHOOK_SECRET` differs from the App's webhook secret. |
 | Webhook shows 502 | A GitHub API call failed. Click **Redeliver**; failed deliveries are retried, successful ones are ignored as duplicates. |
 | Check red but job log says PASS | A newer commit exists; checks attach to the PR's head commit. |

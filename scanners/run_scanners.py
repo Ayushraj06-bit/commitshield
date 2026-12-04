@@ -194,6 +194,15 @@ def _command(name: str, spec: dict, target: Path, native: bool, version: bool = 
     return [*docker, *_expand(args, {"rules": "/rules", "config": "/cs-config", "source": DOCKER_ROOT}, registry)], None
 
 
+def _check_git_range(target: Path, git_range: str) -> None:
+    """Gitleaks logs an unresolvable range as an error yet reports "no leaks" and exits 0, which would pass a PR
+    whose history was never scanned (a shallow checkout, a missing base commit). Resolve it first: fail closed."""
+    probe = subprocess.run(["git", "-C", str(target), "rev-list", "--count", git_range],
+                           capture_output=True, text=True, timeout=60)
+    if probe.returncode != 0:
+        raise ValueError(f"cannot read commit range {git_range}: {probe.stderr.strip()[:300]}")
+
+
 def _expand(args: list[str], paths: dict[str, str], registry: list[str]) -> list[str]:
     out = []
     for a in args:
@@ -249,7 +258,9 @@ def run(name: str, spec: dict, target: Path, native: bool, git_range: str | None
 
     started = time.monotonic()
     try:
-        cmd, cwd = _command(name, spec, target, native, git_range=git_range)
+        cmd, cwd = _command(name, spec, target, native, git_range=git_range)  # validates the range's format
+        if git_range and name == "gitleaks":
+            _check_git_range(target, git_range)
         if name == "semgrep":
             status["rules_sha256"] |= {pack: info["sha256"] for pack, info in registry_packs().items()}
         proc = subprocess.run(cmd, cwd=cwd, capture_output=True, timeout=SCAN_TIMEOUT_S)
