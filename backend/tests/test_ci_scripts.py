@@ -2,8 +2,10 @@
 
 import importlib.util
 import json
+import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -102,6 +104,36 @@ def test_gitleaks_scans_the_pr_commit_range_when_given(tmp_path):
     assert cmd[1:5] == ["git", f"{tmp_path}/.git", "--log-opts", "abc..def"] and "--report-path" in cmd
     cmd, _ = run_scanners._command("gitleaks", spec, tmp_path, native=True)
     assert cmd[1:3] == ["dir", str(tmp_path)]
+
+
+WORKFLOW = SCANNERS_DIR.parent / "demo-repo" / "app" / ".github" / "workflows" / "commitshield.yml"
+
+
+@pytest.mark.skipif(not WORKFLOW.exists(), reason="demo-repo is not mounted (it is in CI)")
+def test_gitleaks_job_checks_out_full_pr_history():
+    import yaml
+
+    steps = yaml.safe_load(WORKFLOW.read_text())["jobs"]["scan"]["steps"]
+    depth = next(s for s in steps if s.get("with", {}).get("path") == "pr")["with"]["fetch-depth"]
+    # In GitHub expressions a bare 0 is falsy: `cond && 0 || 1` is always 1, a shallow clone Gitleaks can't range over.
+    assert depth == "${{ matrix.scanner == 'gitleaks' && '0' || '1' }}"
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="needs git")
+def test_demo_repo_build_commits_every_overlay_file(tmp_path):
+    """Overlay files the same size as the file they replace (PyYAML==6.0.3 -> 5.3.1) used to be skipped by git."""
+    build = SCANNERS_DIR.parent / "demo-repo" / "build_demo_repo.py"
+    repo = tmp_path / "demo"
+    env = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.com",
+           "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.com"}
+    subprocess.run([sys.executable, str(build), str(repo)], check=True, env=env)
+    overlay = build.parent / "vulnerable-demo"
+    for f in overlay.rglob("*"):
+        if f.is_file():
+            path = f.relative_to(overlay).as_posix()
+            committed = subprocess.run(["git", "-C", str(repo), "show", f"vulnerable-demo:{path}"], check=True,
+                                       capture_output=True).stdout
+            assert committed.replace(b"\r\n", b"\n") == f.read_bytes().replace(b"\r\n", b"\n"), path
 
 
 def test_gitleaks_git_range_needs_a_real_git_dir(tmp_path):

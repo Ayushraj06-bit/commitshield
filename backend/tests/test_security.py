@@ -195,6 +195,25 @@ def test_malformed_scanner_json_marks_the_scanner_failed(monkeypatch, tmp_path):
     assert status["status"] == "failed" and output is None
 
 
+def test_unreadable_commit_range_fails_gitleaks_instead_of_passing_unscanned(monkeypatch, tmp_path):
+    """A shallow checkout made Gitleaks log the range as an error, scan 0 commits and still report 'no leaks'."""
+    (tmp_path / ".git").mkdir()
+    calls = []
+
+    def fake_run(cmd, *args, **kwargs):
+        calls.append(cmd)
+        if cmd[0] == "git":
+            return subprocess.CompletedProcess(cmd, 128, stdout="", stderr="fatal: Invalid revision range a1b2c3d..e4f5a6b")
+        return subprocess.CompletedProcess(cmd, 0, stdout=b"[]", stderr=b"")  # what gitleaks says regardless
+
+    monkeypatch.setattr(run_scanners.subprocess, "run", fake_run)
+    status, output = run_scanners.run("gitleaks", run_scanners.SCANNERS["gitleaks"], tmp_path, native=False,
+                                      git_range="a1b2c3d..e4f5a6b")
+    assert (status["status"], output) == ("failed", None)
+    assert "Invalid revision range" in status["stderr"]
+    assert all(c[0] == "git" for c in calls)  # gitleaks never ran on an unreadable range
+
+
 def test_runner_keeps_stderr_and_failed_output_but_never_unparsed_gitleaks_output(monkeypatch, tmp_path):
     def scanner(stdout: bytes, code: int = 2):
         return lambda *a, **k: subprocess.CompletedProcess(a, code, stdout=stdout, stderr=b"warning: rule skipped\n")
